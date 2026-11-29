@@ -822,7 +822,16 @@ def temp_to_perm(ip):
 @app.route("/config")
 @login_required
 def config_view():
-    sections = csf.load_csf_conf_full()
+    # Hide upstream CSF's "Sponsor & Insiders Program" section and SPONSOR_*
+    # keys: they belong to CSF itself and read as sponsorship of this app.
+    # Display-only; save rewrites submitted keys only, so csf.conf keeps them.
+    sections = []
+    for section in csf.load_csf_conf_full():
+        if "sponsor" in section["name"].lower():
+            continue
+        section["settings"] = [s for s in section["settings"]
+                               if not s["key"].startswith("SPONSOR_")]
+        sections.append(section)
     return render_template(
         "config.html",
         sections=sections,
