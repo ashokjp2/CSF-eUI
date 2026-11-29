@@ -13,6 +13,46 @@ GEOIP_REFRESH_SECONDS = 300
 _GEOIP_CACHE = {}
 _GEOIP_LAST_LOOKUP = 0.0
 _GEOIP_LOCK = threading.Lock()
+_ATTACK_MARKER_RE = re.compile(
+    r"\b(?:blocked|block|failed\s+(?:password|ssh)|syn\s+flood|"
+    r"invalid\s+user|authentication\s+failure|port\s+scan)\b|"
+    r"\b(?:PS_LIMIT|CT_LIMIT)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_attack_line(line):
+    """Return true for attack markers, excluding kernel/docker state chatter."""
+    if "entered blocking state" in line.lower():
+        return False
+    return bool(_ATTACK_MARKER_RE.search(line))
+
+
+def _parse_log_timestamp(line, now):
+    """Parse the syslog and ISO-8601 timestamps used by supported log sources."""
+    syslog_match = re.match(r'^(\w{3}\s+\d+\s+\d{2}:\d{2})', line)
+    if syslog_match:
+        try:
+            timestamp = datetime.strptime(
+                f"{now.year} {syslog_match.group(1)}", "%Y %b %d %H:%M"
+            )
+            if timestamp > now:
+                timestamp = timestamp.replace(year=now.year - 1)
+            return timestamp
+        except ValueError:
+            return None
+
+    iso_match = re.match(
+        r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)',
+        line,
+    )
+    if iso_match:
+        try:
+            timestamp = datetime.fromisoformat(iso_match.group(1).replace("Z", "+00:00"))
+            return timestamp.replace(tzinfo=None) if timestamp.tzinfo else timestamp
+        except ValueError:
+            return None
+    return None
 
 
 def _lookup_countries(ips):
@@ -68,13 +108,7 @@ def get_analytics(hours=24):
 
     for path in LOG_FILES:
         for line in _read_tail(path):
-            is_block = False
-            if any(kw in line for kw in ("Blocked", "BLOCK", "block", "Failed password",
-                                          "Failed SSH", "SYN flood", "Invalid user",
-                                          "authentication failure")):
-                is_block = True
-
-            if not is_block:
+            if not _is_attack_line(line):
                 continue
 
             ips = extract_ips(line)
@@ -112,17 +146,10 @@ def get_analytics(hours=24):
                 if len(ip_reasons[ip]) < 3:
                     ip_reasons[ip].append(reason)
 
-            # Hourly bucket
-            ts_match = re.match(r'^(\w{3}\s+\d+\s+\d{2}:\d{2})', line)
-            if ts_match:
-                try:
-                    ts = datetime.strptime(f"{now.year} {ts_match.group(1)}", "%Y %b %d %H:%M")
-                    if ts > now:
-                        ts = ts.replace(year=now.year - 1)
-                    if ts >= cutoff:
-                        hourly[ts.strftime("%H:00")] += 1
-                except ValueError:
-                    pass
+            # Hourly bucket; both traditional syslog and ISO-8601 logs are common.
+            timestamp = _parse_log_timestamp(line, now)
+            if timestamp and timestamp >= cutoff:
+                hourly[timestamp.strftime("%H:00")] += 1
 
     # Log annotations are preferred, with bounded cached GeoIP enrichment as a fallback.
     missing_country_ips = [ip for ip, _ in ip_counter.most_common(GEOIP_LOOKUP_LIMIT)
