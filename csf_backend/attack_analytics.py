@@ -4,6 +4,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
+from csf_backend.ip_utils import extract_ips
 
 
 LOG_FILES = ["/var/log/lfd.log", "/var/log/auth.log", "/var/log/syslog"]
@@ -76,7 +77,7 @@ def get_analytics(hours=24):
             if not is_block:
                 continue
 
-            ips = re.findall(r'\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b', line)
+            ips = extract_ips(line)
             country_match = re.search(r'\(([A-Z]{2})/', line)
             country = country_match.group(1) if country_match else ""
 

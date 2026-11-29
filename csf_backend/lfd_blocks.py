@@ -1,6 +1,7 @@
 import os
 import re
 import threading
+from csf_backend.ip_utils import extract_ips
 
 
 LFD_LOG = "/var/log/lfd.log"
@@ -35,8 +36,6 @@ def get_lfd_blocks(limit=200):
     alert_pat = re.compile(
         r'(\w+ +\d+ [\d:]+) \S+ lfd\[\d+\]: \*(.+?)\* (.+)',
     )
-    ip_re = re.compile(r'(\d+\.\d+\.\d+\.\d+)')
-
     if not os.path.isfile(LFD_LOG):
         return []
     try:
@@ -58,11 +57,11 @@ def get_lfd_blocks(limit=200):
         m = block_pat.search(line)
         if m:
             detail = m.group(3).strip()
-            ip_match = ip_re.search(detail)
+            ips = extract_ips(detail)
             entries.append({
                 "time": m.group(1),
                 "type": "block",
-                "ip": ip_match.group(1) if ip_match else "",
+                "ip": ips[0] if ips else "",
                 "reason": m.group(4) or m.group(2) or detail[:60],
                 "detail": detail[:120],
             })

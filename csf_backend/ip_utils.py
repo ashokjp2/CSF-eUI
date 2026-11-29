@@ -4,9 +4,33 @@ import time
 import urllib.request
 import urllib.error
 import re
+import ipaddress
+from urllib.parse import quote
 
 CACHE_FILE = "/var/lib/csfv2/ip_cache.json"
 CACHE_TTL = 86400 * 7
+_IP_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9:.])(?:"
+    r"(?:\d{1,3}\.){3}\d{1,3}|"
+    r"(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}"
+    r")(?![A-Za-z0-9:.])"
+)
+
+
+def extract_ips(text):
+    """Extract validated IPv4 and IPv6 addresses from a log line."""
+    found = []
+    for token in _IP_TOKEN_RE.findall(text or ""):
+        try:
+            address = ipaddress.ip_address(token)
+        except ValueError:
+            continue
+        if address.is_unspecified:
+            continue
+        normalized = str(address)
+        if normalized not in found:
+            found.append(normalized)
+    return found
 
 def _load_cache():
     try:
@@ -24,12 +48,12 @@ def _save_cache(cache):
         pass
 
 def geolocate_ip(ip):
-    if not re.match(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', ip):
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
         return None
-    if ip.startswith(("10.", "172.16.", "172.17.", "172.18.", "172.19.",
-                      "172.20.", "172.21.", "172.22.", "172.23.", "172.24.",
-                      "172.25.", "172.26.", "172.27.", "172.28.", "172.29.",
-                      "172.30.", "172.31.", "192.168.", "127.")):
+    ip = str(address)
+    if address.is_private or address.is_loopback or address.is_link_local:
         return {"ip": ip, "country": "Private", "country_code": "XX", "city": "LAN", "isp": "Private Network"}
 
     cache = _load_cache()
@@ -38,7 +62,7 @@ def geolocate_ip(ip):
 
     try:
         req = urllib.request.Request(
-            f"http://ip-api.com/json/{ip}?fields=status,country,countryCode,city,regionName,isp,org,as",
+            f"http://ip-api.com/json/{quote(ip, safe='')}?fields=status,country,countryCode,city,regionName,isp,org,as",
             headers={"User-Agent": "CSFv2"}
         )
         with urllib.request.urlopen(req, timeout=3) as resp:
@@ -73,11 +97,15 @@ def geolocate_batch(ips):
 
 
 def check_abuseipdb(ip, api_key):
-    if not api_key or not re.match(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', ip):
+    try:
+        ip = str(ipaddress.ip_address(ip))
+    except ValueError:
+        return None
+    if not api_key:
         return None
     try:
         req = urllib.request.Request(
-            f"https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90",
+            f"https://api.abuseipdb.com/api/v2/check?ipAddress={quote(ip, safe='')}&maxAgeInDays=90",
             headers={
                 "Key": api_key,
                 "Accept": "application/json",
