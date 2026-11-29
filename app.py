@@ -108,6 +108,56 @@ app.config["SESSION_COOKIE_SECURE"] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = 43200  # 12 hours
 app.config["MAX_CONTENT_LENGTH"] = 52 * 1024 * 1024
 
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMITS = {}
+_EXPENSIVE_ROUTE_LIMITS = (
+    ("/api/logs/search", 30, 60),
+    ("/api/timeline", 30, 60),
+    ("/api/analytics", 30, 60),
+    ("/api/lfd-blocks", 30, 60),
+    ("/api/geoip", 20, 60),
+    ("/api/reputation", 20, 60),
+    ("/api/ip/lookup", 20, 60),
+    ("/api/geoip-map", 15, 60),
+    ("/api/processes", 30, 60),
+    ("/api/audit", 30, 60),
+    ("/api/alerts", 30, 60),
+    ("/api/blocklist-feeds/fetch", 6, 60),
+)
+
+
+def _bounded_int(value, default, minimum=None, maximum=None):
+    try:
+        parsed = int(default if value is None or value == "" else value)
+    except (TypeError, ValueError):
+        return None
+    if minimum is not None and parsed < minimum:
+        return None
+    if maximum is not None and parsed > maximum:
+        return None
+    return parsed
+
+
+@app.before_request
+def rate_limit_expensive_requests():
+    matched = next((item for item in _EXPENSIVE_ROUTE_LIMITS if request.path.startswith(item[0])), None)
+    if not matched:
+        return
+    route, limit, window = matched
+    now = time.monotonic()
+    key = (request.remote_addr or "unknown", route)
+    with _RATE_LIMIT_LOCK:
+        timestamps = [t for t in _RATE_LIMITS.get(key, []) if now - t < window]
+        if len(timestamps) >= limit:
+            _RATE_LIMITS[key] = timestamps
+            return jsonify({"error": "Too many requests; please try again shortly"}), 429
+        timestamps.append(now)
+        _RATE_LIMITS[key] = timestamps
+        if len(_RATE_LIMITS) > 2000:
+            for old_key, old_times in list(_RATE_LIMITS.items()):
+                if not old_times or now - old_times[-1] >= window:
+                    _RATE_LIMITS.pop(old_key, None)
+
 
 @app.after_request
 def set_security_headers(response):
@@ -213,6 +263,8 @@ def check_api_token():
     tok = api_tokens.authenticate(header[7:].strip()) if header.startswith("Bearer ") else None
     if not tok:
         return jsonify({"error": "Invalid or missing API token"}), 401
+    if not auth.is_ip_allowed(request.remote_addr) or auth.is_ip_banned(request.remote_addr):
+        return jsonify({"error": "IP address is not allowed"}), 403
     g.api_token = tok
 
 
@@ -1274,9 +1326,9 @@ def _is_allowed_logfile(path):
 @login_required
 def logs_tail():
     logfile = request.form.get("logfile", "")
-    lines = int(request.form.get("lines", 50))
-    if lines > 5000:
-        lines = 5000
+    lines = _bounded_int(request.form.get("lines", 50), 50, 1, 5000)
+    if lines is None:
+        return jsonify({"error": "Lines must be an integer from 1 to 5000"}), 400
     if not logfile or not _is_allowed_logfile(logfile):
         return jsonify({"error": "Log file not permitted"})
     if not os.path.exists(logfile):
@@ -2844,8 +2896,9 @@ def timeline_page():
 @app.route("/api/timeline")
 @login_required
 def api_timeline():
-    hours = int(request.args.get("hours", 24))
-    hours = min(hours, 720)
+    hours = _bounded_int(request.args.get("hours", 24), 24, 1, 720)
+    if hours is None:
+        return jsonify({"error": "Hours must be an integer from 1 to 720"}), 400
     data = log_search.get_timeline_data(hours)
     return jsonify(data)
 
@@ -2883,8 +2936,9 @@ def analytics_page():
 @app.route("/api/analytics")
 @login_required
 def api_analytics():
-    hours = int(request.args.get("hours", 24))
-    hours = min(hours, 720)
+    hours = _bounded_int(request.args.get("hours", 24), 24, 1, 720)
+    if hours is None:
+        return jsonify({"error": "Hours must be an integer from 1 to 720"}), 400
     return jsonify(attack_analytics.get_analytics(hours))
 
 
@@ -3018,7 +3072,9 @@ def processes_view():
 @login_required
 def api_processes():
     sort_by = request.args.get("sort", "cpu")
-    limit = int(request.args.get("limit", "50"))
+    limit = _bounded_int(request.args.get("limit", "50"), 50, 1, 500)
+    if limit is None:
+        return jsonify({"error": "Limit must be an integer from 1 to 500"}), 400
     return jsonify(process_monitor.get_processes(sort_by=sort_by, limit=limit))
 
 
@@ -3035,7 +3091,10 @@ def api_kill_process():
     pid = data.get("pid")
     if not pid:
         return jsonify({"success": False, "error": "No PID"})
-    result = process_monitor.kill_process(int(pid))
+    pid = _bounded_int(pid, None, 1, 4_000_000_000)
+    if pid is None:
+        return jsonify({"success": False, "error": "PID must be a positive integer"}), 400
+    result = process_monitor.kill_process(pid)
     audit_log.log_event("action", session.get("username", ""), request.remote_addr, f"Kill PID {pid}")
     return jsonify(result)
 
@@ -3066,7 +3125,9 @@ def audit_view():
 @login_required
 def api_audit():
     event_type = request.args.get("type", "")
-    limit = int(request.args.get("limit", "100"))
+    limit = _bounded_int(request.args.get("limit", "100"), 100, 1, 500)
+    if limit is None:
+        return jsonify({"error": "Limit must be an integer from 1 to 500"}), 400
     return jsonify({"events": audit_log.get_events(limit=limit, event_type=event_type)})
 
 
@@ -3081,7 +3142,9 @@ def alerts_view():
 @app.route("/api/alerts")
 @login_required
 def api_alerts():
-    hours = int(request.args.get("hours", "24"))
+    hours = _bounded_int(request.args.get("hours", "24"), 24, 1, 720)
+    if hours is None:
+        return jsonify({"error": "Hours must be an integer from 1 to 720"}), 400
     return jsonify(alert_history.get_alerts(hours=hours))
 
 
@@ -3136,7 +3199,9 @@ def api_lfd_blocks():
 @app.route("/api/lfd-blocks/timeline")
 @login_required
 def api_lfd_blocks_timeline():
-    hours = min(max(int(request.args.get("hours", 24)), 1), 168)
+    hours = _bounded_int(request.args.get("hours", 24), 24, 1, 168)
+    if hours is None:
+        return jsonify({"error": "Hours must be an integer from 1 to 168"}), 400
     return jsonify(lfd_blocks.get_block_timeline(hours))
 
 
@@ -3156,9 +3221,12 @@ def page_geoip_map():
 @app.route("/api/geoip-map")
 @login_required
 def api_geoip_map():
-    hours = request.args.get("hours", type=int)
+    raw_hours = request.args.get("hours")
+    hours = _bounded_int(raw_hours, 24, 1, 24 * 30) if raw_hours is not None else None
+    if raw_hours is not None and hours is None:
+        return jsonify({"error": "Hours must be an integer from 1 to 720"}), 400
     if hours:
-        return jsonify(geoip_map.get_block_replay(min(hours, 24 * 30)))
+        return jsonify(geoip_map.get_block_replay(hours))
     return jsonify(geoip_map.get_blocked_ips_geo())
 
 
@@ -3346,6 +3414,8 @@ def api_notifications_save():
         notifications.save_config(data)
         audit_log.log_event("config_change", session.get("username", ""), request.remote_addr, "Updated push notification settings")
         return jsonify({"success": True})
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -3446,6 +3516,9 @@ def api_servers_action():
     action, ip = d.get("action", ""), (d.get("ip") or "").strip()
     if action not in fleet.ACTIONS or not ip_report.valid_ip(ip):
         return jsonify({"success": False, "error": "Invalid action or IP"}), 400
+    seconds = _bounded_int(d.get("seconds") or 3600, 3600, 1, 604800)
+    if seconds is None:
+        return jsonify({"success": False, "error": "seconds must be an integer from 1 to 604800"}), 400
     results = []
     if d.get("local"):
         comment = d.get("comment") or "multi-server push"
@@ -3454,12 +3527,12 @@ def api_servers_action():
         elif action == "deny":
             r = csf.deny_ip(ip, comment)
         elif action == "temp-deny":
-            r = csf.temp_deny(ip, int(d.get("seconds") or 3600), "*", comment)
+            r = csf.temp_deny(ip, seconds, "*", comment)
         else:
             r = csf.unblock_ip(ip)
         results.append({"id": "local", "name": socket.gethostname() + " (this server)", "ok": bool(r.get("success")),
                         "error": "" if r.get("success") else (r.get("stderr") or r.get("stdout") or "failed")[:160]})
-    results += fleet.fan_out(action, ip, d.get("servers") or [], d.get("comment", ""), d.get("seconds") or 3600)
+    results += fleet.fan_out(action, ip, d.get("servers") or [], d.get("comment", ""), seconds)
     audit_log.log_event("action", _actor(), request.remote_addr,
                         f"Multi-server {action} {ip}: " + ", ".join(f"{x['name']}={'ok' if x['ok'] else 'fail'}" for x in results))
     return jsonify({"success": True, "results": results})
@@ -3504,7 +3577,11 @@ def api_v1_deny():
 @app.route("/api/v1/temp-deny", methods=["POST"])
 @login_required
 def api_v1_temp_deny():
-    return _v1_ip_action("deny", lambda ip, d: csf.temp_deny(ip, int(d.get("seconds", 3600)), d.get("ports", "*"), d.get("comment", "API")), "temp-deny")
+    data = request.get_json(silent=True) or request.form
+    seconds = _bounded_int(data.get("seconds", 3600), 3600, 1, 604800)
+    if seconds is None:
+        return jsonify({"success": False, "error": "seconds must be an integer from 1 to 604800"}), 400
+    return _v1_ip_action("deny", lambda ip, d: csf.temp_deny(ip, seconds, d.get("ports", "*"), d.get("comment", "API")), "temp-deny")
 
 
 @app.route("/api/v1/unblock", methods=["POST"])
@@ -3664,7 +3741,9 @@ def api_blocklist_feeds_fetch():
 @login_required
 def api_ssh_window():
     d = request.get_json(silent=True) or {}
-    hours = max(1, min(24, int(d.get("hours") or 1)))
+    hours = _bounded_int(d.get("hours") or 1, 1, 1, 24)
+    if hours is None:
+        return jsonify({"success": False, "error": "Hours must be an integer from 1 to 24"}), 400
     ip = request.remote_addr
     try:
         ssh_port = port_defaults._detect_ssh()
@@ -3816,7 +3895,10 @@ def api_remote_backup_get():
 def api_remote_backup_save():
     if not _is_admin():
         return jsonify({"success": False, "error": "Admins only"}), 403
-    remote_backup.save(request.get_json(silent=True) or {})
+    try:
+        remote_backup.save(request.get_json(silent=True) or {})
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
     audit_log.log_event("config_change", _actor(), request.remote_addr, "Updated off-server backup settings")
     return jsonify({"success": True})
 
@@ -3938,6 +4020,9 @@ def api_v1_hook(source):
     action = {"ban": "deny", "block": "deny", "unban": "unblock", "release": "unblock", "temp": "temp-deny", "tempban": "temp-deny"}.get(action, action)
     if action not in ("deny", "temp-deny", "unblock", "allow") or not ip_report.valid_ip(ip):
         return jsonify({"success": False, "error": "Need a valid ip and an action of deny/temp-deny/unblock/allow"}), 400
+    duration = _bounded_int(d.get("duration") or d.get("seconds") or 3600, 3600, 1, 604800)
+    if duration is None:
+        return jsonify({"success": False, "error": "duration must be an integer from 1 to 604800"}), 400
     scope = {"deny": "deny", "temp-deny": "deny", "unblock": "unblock", "allow": "allow"}[action]
     err = _require_scope(scope)
     if err:
@@ -3946,7 +4031,7 @@ def api_v1_hook(source):
     if action == "deny":
         r = csf.deny_ip(ip, comment)
     elif action == "temp-deny":
-        r = csf.temp_deny(ip, int(d.get("duration") or d.get("seconds") or 3600), "*", comment)
+        r = csf.temp_deny(ip, duration, "*", comment)
     elif action == "allow":
         r = csf.allow_ip(ip, comment)
     else:
@@ -3954,7 +4039,7 @@ def api_v1_hook(source):
     results = [{"name": socket.gethostname(), "ok": bool(r.get("success"))}]
     if d.get("fleet") in (True, "1", "true", "yes"):
         fa = {"deny": "deny", "temp-deny": "temp-deny", "unblock": "unblock", "allow": "allow"}[action]
-        results += [{"name": x["name"], "ok": x["ok"]} for x in fleet.fan_out(fa, ip, [s["id"] for s in fleet.list_servers()], comment, int(d.get("duration") or 3600))]
+        results += [{"name": x["name"], "ok": x["ok"]} for x in fleet.fan_out(fa, ip, [s["id"] for s in fleet.list_servers()], comment, duration)]
     audit_log.log_event("action", _actor(), request.remote_addr, f"Hook {source}: {action} {ip} → " + ", ".join(f"{x['name']}={'ok' if x['ok'] else 'fail'}" for x in results))
     return jsonify({"success": bool(r.get("success")), "ip": ip, "action": action, "results": results})
 

@@ -265,13 +265,14 @@ def apply_rule(rule):
     if rule_type in ("ip_block", "ip_allow"):
         cmd = rule["commands"][0]
         parts = cmd.split()
-        code, out, err = csf._run_csf(parts[1:], timeout=30)
-        return {"success": code == 0, "output": out or err}
+        result = csf.run_csf(parts[1:], timeout=30)
+        return {"success": result.get("success", False),
+                "output": result.get("stdout", "") or result.get("stderr", "")}
 
     if rule_type in ("country_block", "country_allow"):
         setting = rule["setting"]
         cc = rule["value"]
-        current = csf.get_csf_conf().get(setting, "")
+        current = csf.load_csf_conf().get(setting, "")
         codes = [c.strip() for c in current.split(",") if c.strip()]
         if cc not in codes:
             codes.append(cc)
@@ -281,7 +282,7 @@ def apply_rule(rule):
     if rule_type in ("port_open", "service_open"):
         setting = rule["setting"]
         ports = rule["value"]
-        current = csf.get_csf_conf().get(setting, "")
+        current = csf.load_csf_conf().get(setting, "")
         existing = [p.strip() for p in current.split(",") if p.strip()]
         for p in ports.split(","):
             if p.strip() not in existing:
@@ -292,7 +293,7 @@ def apply_rule(rule):
     if rule_type in ("port_close", "service_close"):
         setting = rule["setting"]
         ports = rule["value"]
-        current = csf.get_csf_conf().get(setting, "")
+        current = csf.load_csf_conf().get(setting, "")
         existing = [p.strip() for p in current.split(",") if p.strip()]
         for p in ports.split(","):
             if p.strip() in existing:

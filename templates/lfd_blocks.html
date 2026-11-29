@@ -58,6 +58,7 @@
 {% block scripts %}
 <script>
 $(function() {
+    function esc(value) { return CSFv2.escapeHtml(value); }
     function load() {
         $.getJSON('/api/lfd-blocks', function(r) {
             var html = '';
@@ -65,10 +66,10 @@ $(function() {
                 var typeCls = e.type === 'block' ? 'danger' : 'warning';
                 var detail = e.ip || e.detail || '';
                 html += '<tr>' +
-                    '<td style="white-space:nowrap">' + (e.time || '') + '</td>' +
-                    '<td><span class="label label-' + typeCls + '">' + e.type + '</span></td>' +
-                    '<td><code>' + detail + '</code></td>' +
-                    '<td><span data-explain="' + $('<div>').text(e.reason || e.detail || '').html() + '">' + (e.reason || '') + '</span></td>' +
+                    '<td style="white-space:nowrap">' + esc(e.time || '') + '</td>' +
+                    '<td><span class="label label-' + typeCls + '">' + esc(e.type) + '</span></td>' +
+                    '<td><code>' + esc(detail) + '</code></td>' +
+                    '<td><span data-explain="' + esc(e.reason || e.detail || '') + '">' + esc(e.reason || '') + '</span></td>' +
                     '</tr>';
             });
             $('#block-table').html(html || '<tr><td colspan="4" class="text-muted">No LFD events found</td></tr>');

@@ -18,6 +18,7 @@ import ssl
 import threading
 import time
 import urllib.request
+from csf_backend.url_safety import safe_urlopen, validate_public_http_url
 import urllib.error
 
 CONF_PATH = "/etc/csfv2/notify.json"
@@ -97,6 +98,12 @@ def save_config(data):
             conf["digest"]["hour"] = max(0, min(23, int(dg.get("hour", conf["digest"]["hour"]))))
         except (TypeError, ValueError):
             pass
+    for channel in conf["channels"].values():
+        for key in ("webhook_url", "url"):
+            if channel.get(key):
+                valid, error = validate_public_http_url(channel[key])
+                if not valid:
+                    raise ValueError(error)
     os.makedirs(os.path.dirname(CONF_PATH), exist_ok=True)
     with open(CONF_PATH, "w") as f:
         json.dump(conf, f, indent=2)
@@ -149,6 +156,9 @@ def _log(msg):
 # ---------- sending ----------
 
 def _post(url, body, headers=None, timeout=10):
+    ok, error = validate_public_http_url(url)
+    if not ok:
+        raise ValueError(error)
     data = body if isinstance(body, bytes) else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method="POST")
     req.add_header("Content-Type", "application/json")
@@ -156,7 +166,7 @@ def _post(url, body, headers=None, timeout=10):
     for k, v in (headers or {}).items():
         req.add_header(k, v)
     ctx = ssl.create_default_context()
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+    with safe_urlopen(req, timeout=timeout, context=ctx) as r:
         return r.status, r.read(500).decode("utf-8", "replace")
 
 

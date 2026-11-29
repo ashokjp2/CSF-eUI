@@ -1,12 +1,28 @@
 import os
 import re
+import threading
 
 
 LFD_LOG = "/var/log/lfd.log"
+MAX_LOG_BYTES = 2_000_000
+_CACHE_LOCK = threading.Lock()
+_CACHE = {}
 
 
 def get_lfd_blocks(limit=200):
     """Parse LFD log for block events and alerts."""
+    try:
+        limit = max(1, min(5000, int(limit)))
+    except (TypeError, ValueError):
+        limit = 200
+    try:
+        stat = os.stat(LFD_LOG)
+        cache_key = (limit, stat.st_mtime_ns, stat.st_size)
+        with _CACHE_LOCK:
+            if cache_key in _CACHE:
+                return list(_CACHE[cache_key])
+    except OSError:
+        return []
     entries = []
     block_pat = re.compile(
         r'(\w+ +\d+ [\d:]+) \S+ lfd\[\d+\]: '
@@ -24,8 +40,13 @@ def get_lfd_blocks(limit=200):
     if not os.path.isfile(LFD_LOG):
         return []
     try:
-        with open(LFD_LOG) as f:
-            lines = f.readlines()
+        with open(LFD_LOG, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - MAX_LOG_BYTES))
+            if size > MAX_LOG_BYTES:
+                f.readline()  # discard the partial first line
+            lines = f.read().decode("utf-8", "replace").splitlines()
     except OSError:
         return []
 
@@ -59,6 +80,12 @@ def get_lfd_blocks(limit=200):
 
         if len(entries) >= limit:
             break
+    try:
+        with _CACHE_LOCK:
+            _CACHE.clear()
+            _CACHE[cache_key] = list(entries)
+    except UnboundLocalError:
+        pass
     return entries
 
 

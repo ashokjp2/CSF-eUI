@@ -50,6 +50,7 @@
 {% block scripts %}
 <script>
 $(function() {
+    function esc(value) { return CSFv2.escapeHtml(value); }
     function load() {
         $.getJSON('/api/login-history', function(data) {
             var html = '';
@@ -57,10 +58,10 @@ $(function() {
                 var cls = e.success ? 'success' : 'danger';
                 var label = e.success ? 'Success' : 'Failed';
                 html += '<tr class="' + cls + '">' +
-                    '<td style="white-space:nowrap">' + e.time + '</td>' +
+                    '<td style="white-space:nowrap">' + esc(e.time) + '</td>' +
                     '<td><span class="label label-' + cls + '">' + label + '</span></td>' +
-                    '<td>' + (e.username || '-') + '</td>' +
-                    '<td><code>' + (e.ip || '-') + '</code></td></tr>';
+                    '<td>' + esc(e.username || '-') + '</td>' +
+                    '<td><code>' + esc(e.ip || '-') + '</code></td></tr>';
             });
             $('#login-table').html(html || '<tr><td colspan="4" class="text-muted">No login history</td></tr>');
         });

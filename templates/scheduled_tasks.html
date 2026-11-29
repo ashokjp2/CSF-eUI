@@ -111,6 +111,7 @@
 {% block scripts %}
 <script>
 $(function() {
+    function esc(value) { return CSFv2.escapeHtml(value); }
     var allJobs = [];
     var editingJob = null;
     var deletingJob = null;
@@ -122,13 +123,13 @@ $(function() {
             data.jobs.forEach(function(j) {
                 var actions = '';
                 if (j.editable) {
-                    actions += '<button class="btn btn-xs btn-default btn-edit" data-id="' + j.id + '" title="Edit"><span class="ti ti-pencil"></span></button> ';
+                    actions += '<button class="btn btn-xs btn-default btn-edit" data-id="' + esc(j.id) + '" title="Edit"><span class="ti ti-pencil"></span></button> ';
                 }
-                actions += '<button class="btn btn-xs btn-danger btn-del" data-id="' + j.id + '" title="Delete"><span class="ti ti-trash"></span></button>';
+                actions += '<button class="btn btn-xs btn-danger btn-del" data-id="' + esc(j.id) + '" title="Delete"><span class="ti ti-trash"></span></button>';
                 html += '<tr>' +
-                    '<td><code>' + j.schedule + '</code></td>' +
-                    '<td><code style="word-break:break-all">' + j.command + '</code></td>' +
-                    '<td><small class="text-muted">' + (j.source || '') + '</small></td>' +
+                    '<td><code>' + esc(j.schedule) + '</code></td>' +
+                    '<td><code style="word-break:break-all">' + esc(j.command) + '</code></td>' +
+                    '<td><small class="text-muted">' + esc(j.source || '') + '</small></td>' +
                     '<td>' + actions + '</td></tr>';
             });
             $('#cron-table').html(html || '<tr><td colspan="4" class="text-muted">No cron jobs found</td></tr>');
@@ -136,8 +137,8 @@ $(function() {
             var phtml = '';
             data.presets.forEach(function(p) {
                 phtml += '<button class="btn btn-sm btn-default btn-preset" style="margin:3px" ' +
-                    'data-schedule="' + p.schedule + '" data-command="' + p.command + '">' +
-                    p.label + '</button>';
+                    'data-schedule="' + esc(p.schedule) + '" data-command="' + esc(p.command) + '">' +
+                    esc(p.label) + '</button>';
             });
             $('#presets-list').html(phtml || '<p class="text-muted">No presets</p>');
         });

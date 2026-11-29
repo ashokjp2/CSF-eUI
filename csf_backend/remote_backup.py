@@ -8,6 +8,7 @@ import tempfile
 import re
 import shlex
 from urllib.parse import urlsplit
+from csf_backend.url_safety import validate_public_http_url
 
 CONF = "/etc/csfv2/remote_backup.json"
 DEFAULT = {"enabled": False, "method": "sftp", "sftp": {"host": "", "port": 22, "user": "", "key": "/root/.ssh/id_ed25519", "path": "/backups/csf"},
@@ -38,7 +39,16 @@ def save(data):
         for k, v in (data.get(sec) or {}).items():
             if k in c[sec] and not (k == "password" and v == ""):
                 c[sec][k] = v
-    c["keep"] = max(1, int(c.get("keep") or 14))
+    try:
+        c["keep"] = max(1, min(365, int(c.get("keep") or 14)))
+    except (TypeError, ValueError):
+        raise ValueError("keep must be an integer from 1 to 365")
+    if c.get("method") not in ("sftp", "webdav", "rclone"):
+        raise ValueError("Unknown remote backup method")
+    if c["webdav"].get("url"):
+        valid, error = validate_public_http_url(c["webdav"]["url"])
+        if not valid:
+            raise ValueError(error)
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     with open(CONF, "w") as f:
         json.dump(c, f, indent=2)
@@ -88,8 +98,9 @@ def upload(local_path):
         w = c["webdav"]
         if not w["url"]:
             return {"success": False, "error": "WebDAV URL not set"}
-        if urlsplit(w["url"]).scheme.lower() not in ("http", "https") or not urlsplit(w["url"]).hostname:
-            return {"success": False, "error": "WebDAV requires an HTTP or HTTPS URL"}
+        valid, error = validate_public_http_url(w["url"])
+        if not valid:
+            return {"success": False, "error": error}
         url = w["url"].rstrip("/") + "/" + name
         cmd = ["curl", "-sS", "-f", "--proto", "=http,https", "-T", local_path, "--url", url]
         if w["user"]:

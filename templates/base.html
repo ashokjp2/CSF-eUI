@@ -339,8 +339,8 @@
             'style="position:fixed;right:' + TOAST_RIGHT + 'px;z-index:9999;' +
             'min-width:280px;max-width:420px;box-shadow:0 4px 12px rgba(0,0,0,0.25);' +
             'transition:top 0.2s ease">' +
-            '<button type="button" class="close" data-dismiss="alert">&times;</button>' +
-            msg + '</div>');
+            '<button type="button" class="close" data-dismiss="alert">&times;</button></div>');
+        toast.append(document.createTextNode(String(msg == null ? '' : msg)));
         _toasts.push(toast);
         $('body').append(toast);
         _restack();
@@ -413,7 +413,7 @@
                 $('#update-badge').show();
                 CSFv2.syncGroupBadges();
                 if (window.location.pathname !== '/updates') {
-                    showToast('CSF-eUI v' + r.latest + ' is available. <a href="/updates" style="color:#fff; text-decoration:underline">Update now</a>', 'warning', 8000);
+                    showToast('CSF-eUI v' + r.latest + ' is available. Open Updates to review it.', 'warning', 8000);
                 }
             } else {
                 sessionStorage.setItem('csfv2-update-available', '0');

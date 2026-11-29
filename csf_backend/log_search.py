@@ -1,3 +1,4 @@
+import html
 import os
 import re
 from datetime import datetime, timedelta
@@ -100,12 +101,14 @@ def search_logs(query="", log_name="", action_type="", time_range="24h", max_res
             severity = SEVERITY_MAP.get(action, "default")
 
             # Highlight matches
-            highlighted = line
+            escaped_line = html.escape(line)
+            highlighted = escaped_line
             if query:
+                escaped_query = html.escape(query)
                 highlighted = re.sub(
-                    re.escape(query),
+                    re.escape(escaped_query),
                     lambda m: f'<mark>{m.group()}</mark>',
-                    line,
+                    escaped_line,
                     flags=re.IGNORECASE,
                 )
 

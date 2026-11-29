@@ -113,13 +113,14 @@ $(function() {
 
             var html = '<div class="list-group">';
             results.forEach(function(r) {
+                var esc = function(value) { return CSFv2.escapeHtml(value); };
                 var cls = '';
                 if (r.severity === 'danger') cls = 'list-group-item-danger';
                 else if (r.severity === 'warning') cls = 'list-group-item-warning';
                 else if (r.severity === 'success') cls = 'list-group-item-success';
                 else if (r.severity === 'info') cls = 'list-group-item-info';
 
-                var badge = '<span class="badge">' + r.log + '</span>';
+                var badge = '<span class="badge">' + esc(r.log) + '</span>';
                 var actionBadge = '';
                 if (r.action === 'block') actionBadge = '<span class="label label-danger" style="margin-left:4px">BLOCK</span>';
                 else if (r.action === 'login_fail') actionBadge = '<span class="label label-warning" style="margin-left:4px">FAIL</span>';
@@ -129,13 +130,16 @@ $(function() {
                 var ipLinks = '';
                 if (r.ips && r.ips.length > 0) {
                     r.ips.forEach(function(ip) {
-                        ipLinks += ' <a href="/ip-lookup?ip=' + ip + '" class="label label-default" title="Lookup ' + ip + '">' + ip + '</a>';
+                        ipLinks += ' <a href="/ip-lookup?ip=' + encodeURIComponent(ip) + '" class="label label-default" title="Lookup ' + esc(ip) + '">' + esc(ip) + '</a>';
                     });
                 }
 
+                var safeLine = esc(r.line)
+                        .replace(/&lt;mark&gt;/g, '<mark>')
+                        .replace(/&lt;\/mark&gt;/g, '</mark>');
                 html += '<div class="list-group-item ' + cls + '" style="font-family:monospace; font-size:12px; padding:6px 10px; word-break:break-all">' +
                     badge + actionBadge + ipLinks +
-                    '<div style="margin-top:3px">' + r.line + '</div></div>';
+                    '<div style="margin-top:3px">' + safeLine + '</div></div>';
             });
             html += '</div>';
             $('#ls-results').html(html);

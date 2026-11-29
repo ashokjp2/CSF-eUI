@@ -73,10 +73,12 @@ def authenticate(raw):
     data = _load()
     for t in data["tokens"]:
         if hmac.compare_digest(t["hash"], d):
-            t["last_used"] = int(time.time())
-            try:
-                _save(data)
-            except OSError:
-                pass
+            now = int(time.time())
+            if now - int(t.get("last_used") or 0) >= 60:
+                t["last_used"] = now
+                try:
+                    _save(data)
+                except OSError:
+                    pass
             return t
     return None

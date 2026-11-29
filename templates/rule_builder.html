@@ -209,6 +209,7 @@
 
 {% block scripts %}
 <script>
+function esc(value) { return CSFv2.escapeHtml(value); }
 function updatePreview() {
     var type = $('#ruleType').val();
     var ip = $('#ruleIp').val() || '<IP>';
@@ -235,11 +236,11 @@ $('#ruleForm').on('submit', function(e) {
     $.post('/rules/build', $(this).serialize(), function(resp) {
         if (resp.success) {
             $('#ruleResult').html(
-                '<div class="alert alert-success"><strong>Rule added to ' + resp.file + ':</strong> <code>' + resp.rule + '</code><br>' + resp.message + '</div>'
+                '<div class="alert alert-success"><strong>Rule added to ' + esc(resp.file) + ':</strong> <code>' + esc(resp.rule) + '</code><br>' + esc(resp.message) + '</div>'
             ).show();
             CSFv2.toast('Rule added', 'success');
         } else {
-            $('#ruleResult').html('<div class="alert alert-danger">' + resp.error + '</div>').show();
+            $('#ruleResult').html('<div class="alert alert-danger">' + esc(resp.error) + '</div>').show();
         }
     });
 });
@@ -260,7 +261,7 @@ $('#bulkForm').on('submit', function(e) {
             if (resp.failed > 0) {
                 html += '<ul class="list-group">';
                 resp.results.filter(function(r) { return !r.success; }).forEach(function(r) {
-                    html += '<li class="list-group-item list-group-item-danger">' + r.ip + ': ' + r.output + '</li>';
+                    html += '<li class="list-group-item list-group-item-danger">' + esc(r.ip) + ': ' + esc(r.output) + '</li>';
                 });
                 html += '</ul>';
             }
@@ -279,17 +280,17 @@ $('#geoLookupBtn').on('click', function() {
             : '';
         $('#lookupResult').html(
             '<div class="well">' +
-            '<h4>' + flag + data.country + ' — ' + (data.city || 'N/A') + '</h4>' +
+                '<h4>' + flag + esc(data.country) + ' — ' + esc(data.city || 'N/A') + '</h4>' +
             '<table class="table table-condensed" style="margin:0">' +
-            '<tr><td><strong>Region</strong></td><td>' + (data.region || '-') + '</td></tr>' +
-            '<tr><td><strong>ISP</strong></td><td>' + (data.isp || '-') + '</td></tr>' +
-            '<tr><td><strong>Organization</strong></td><td>' + (data.org || '-') + '</td></tr>' +
-            '<tr><td><strong>AS</strong></td><td>' + (data.as || '-') + '</td></tr>' +
+            '<tr><td><strong>Region</strong></td><td>' + esc(data.region || '-') + '</td></tr>' +
+            '<tr><td><strong>ISP</strong></td><td>' + esc(data.isp || '-') + '</td></tr>' +
+            '<tr><td><strong>Organization</strong></td><td>' + esc(data.org || '-') + '</td></tr>' +
+            '<tr><td><strong>AS</strong></td><td>' + esc(data.as || '-') + '</td></tr>' +
             '</table>' +
             '<div class="btn-group" style="margin-top:10px">' +
-            '<button class="btn btn-xs btn-success quick-action-ip" data-ip="' + ip + '" data-action="allow">Allow</button>' +
-            '<button class="btn btn-xs btn-danger quick-action-ip" data-ip="' + ip + '" data-action="deny">Deny</button>' +
-            '<button class="btn btn-xs btn-warning quick-action-ip" data-ip="' + ip + '" data-action="unblock">Unblock</button>' +
+            '<button class="btn btn-xs btn-success quick-action-ip" data-ip="' + esc(ip) + '" data-action="allow">Allow</button>' +
+            '<button class="btn btn-xs btn-danger quick-action-ip" data-ip="' + esc(ip) + '" data-action="deny">Deny</button>' +
+            '<button class="btn btn-xs btn-warning quick-action-ip" data-ip="' + esc(ip) + '" data-action="unblock">Unblock</button>' +
             '</div></div>'
         );
     });
@@ -310,9 +311,9 @@ $('#repLookupBtn').on('click', function() {
             '<h4>Reputation: <span class="label label-' + scoreClass + '">' + data.abuse_score + '% abuse confidence</span></h4>' +
             '<table class="table table-condensed" style="margin:0">' +
             '<tr><td><strong>Total Reports</strong></td><td>' + data.total_reports + '</td></tr>' +
-            '<tr><td><strong>ISP</strong></td><td>' + (data.isp || '-') + '</td></tr>' +
-            '<tr><td><strong>Domain</strong></td><td>' + (data.domain || '-') + '</td></tr>' +
-            '<tr><td><strong>Last Reported</strong></td><td>' + (data.last_reported || 'Never') + '</td></tr>' +
+            '<tr><td><strong>ISP</strong></td><td>' + esc(data.isp || '-') + '</td></tr>' +
+            '<tr><td><strong>Domain</strong></td><td>' + esc(data.domain || '-') + '</td></tr>' +
+            '<tr><td><strong>Last Reported</strong></td><td>' + esc(data.last_reported || 'Never') + '</td></tr>' +
             '<tr><td><strong>Whitelisted</strong></td><td>' + (data.is_whitelisted ? 'Yes' : 'No') + '</td></tr>' +
             '</table></div>'
         );
@@ -347,11 +348,11 @@ $('#nlp-parse').on('click', function() {
                 r.rules.forEach(function(rule, i) {
                     html += '<div class="panel panel-info" style="margin-bottom:8px">' +
                         '<div class="panel-body">' +
-                        '<h5 style="margin-top:0"><span class="ti ti-circle-check text-success"></span> ' + rule.description + '</h5>' +
-                        '<p><strong>Action:</strong> <code>' + rule.action + '</code></p>';
+                        '<h5 style="margin-top:0"><span class="ti ti-circle-check text-success"></span> ' + esc(rule.description) + '</h5>' +
+                        '<p><strong>Action:</strong> <code>' + esc(rule.action) + '</code></p>';
                     if (rule.warning) {
                         html += '<div class="alert alert-warning" style="margin-bottom:8px; padding:6px 10px"><small>' +
-                            '<span class="ti ti-alert-triangle"></span> ' + rule.warning + '</small></div>';
+                            '<span class="ti ti-alert-triangle"></span> ' + esc(rule.warning) + '</small></div>';
                     }
                     html += '<button class="btn btn-success btn-sm nlp-apply" data-index="' + i + '">' +
                         '<span class="ti ti-bolt"></span> Apply This Rule</button>' +
@@ -361,7 +362,7 @@ $('#nlp-parse').on('click', function() {
                 window._nlpRules = r.rules;
             } else {
                 var errHtml = '<div class="alert alert-warning"><pre style="background:none;border:none;padding:0;margin:0;white-space:pre-wrap">' +
-                    r.error + '</pre></div>';
+                    esc(r.error) + '</pre></div>';
                 $('#nlp-result').html(errHtml).show();
             }
         }

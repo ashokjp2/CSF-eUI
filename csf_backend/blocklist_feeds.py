@@ -2,6 +2,7 @@
 import os
 import re
 import time
+from csf_backend.url_safety import safe_urlopen, validate_public_http_url
 
 BLOCKLISTS = "/etc/csf/csf.blocklists"
 STATE_DIR = "/var/lib/csf"
@@ -112,10 +113,13 @@ def force_fetch(name):
         return {"success": False, "error": "Set the API key first"}
     if not url.lower().startswith(("http://", "https://")):
         return {"success": False, "error": "Unsupported URL scheme"}
+    ok, error = validate_public_http_url(url)
+    if not ok:
+        return {"success": False, "error": error}
     import urllib.request
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "CSF-eUI blocklist fetch"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with safe_urlopen(req, timeout=30) as resp:
             data = resp.read(20 * 1024 * 1024 + 1)
         if len(data) > 20 * 1024 * 1024:
             return {"success": False, "error": "Feed is larger than 20 MB"}
@@ -145,6 +149,10 @@ def set_enabled(name, enabled, url=None):
     """Toggle a feed by (un)commenting its line; add a preset line if missing."""
     if not re.match(r"^[A-Z0-9_]+$", name or ""):
         return {"success": False, "error": "Bad feed name"}
+    if url:
+        ok, error = validate_public_http_url(url)
+        if not ok:
+            return {"success": False, "error": error}
     raw = _read()
     lines = raw.splitlines()
     found = False
