@@ -1,10 +1,44 @@
 import os
 import re
+import threading
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 
 LOG_FILES = ["/var/log/lfd.log", "/var/log/auth.log", "/var/log/syslog"]
+GEOIP_LOOKUP_LIMIT = 100
+GEOIP_REFRESH_SECONDS = 300
+_GEOIP_CACHE = {}
+_GEOIP_LAST_LOOKUP = 0.0
+_GEOIP_LOCK = threading.Lock()
+
+
+def _lookup_countries(ips):
+    """Fill country data for a bounded set of IPs using the persistent batch cache."""
+    global _GEOIP_LAST_LOOKUP
+    candidates = [ip for ip in ips if ip not in _GEOIP_CACHE][:GEOIP_LOOKUP_LIMIT]
+    now = time.monotonic()
+    if candidates and now - _GEOIP_LAST_LOOKUP >= GEOIP_REFRESH_SECONDS:
+        with _GEOIP_LOCK:
+            now = time.monotonic()
+            candidates = [ip for ip in ips if ip not in _GEOIP_CACHE][:GEOIP_LOOKUP_LIMIT]
+            if candidates and now - _GEOIP_LAST_LOOKUP >= GEOIP_REFRESH_SECONDS:
+                _GEOIP_LAST_LOOKUP = now
+                try:
+                    from csf_backend import geoip_map
+                    results = geoip_map.lookup_batch(candidates)
+                    for ip, geo in (results or {}).items():
+                        code = (geo or {}).get("country_code", "")
+                        if code:
+                            _GEOIP_CACHE[ip] = code.upper()
+                    if len(_GEOIP_CACHE) > 5000:
+                        for old_ip in list(_GEOIP_CACHE)[:1000]:
+                            _GEOIP_CACHE.pop(old_ip, None)
+                except Exception:
+                    # Analytics must remain available when the GeoIP service is unavailable.
+                    pass
+    return _GEOIP_CACHE
 
 
 def _read_tail(path, max_lines=10000):
@@ -88,6 +122,18 @@ def get_analytics(hours=24):
                         hourly[ts.strftime("%H:00")] += 1
                 except ValueError:
                     pass
+
+    # Log annotations are preferred, with bounded cached GeoIP enrichment as a fallback.
+    missing_country_ips = [ip for ip, _ in ip_counter.most_common(GEOIP_LOOKUP_LIMIT)
+                           if ip not in ip_countries]
+    for ip, country in _lookup_countries(missing_country_ips).items():
+        ip_countries.setdefault(ip, country)
+
+    country_counter = Counter()
+    for ip, count in ip_counter.items():
+        country = ip_countries.get(ip, "")
+        if country:
+            country_counter[country] += count
 
     # Top 20 attackers
     top_ips = []
