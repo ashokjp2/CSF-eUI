@@ -201,15 +201,24 @@
                 <a href="#" class="topbar-btn theme-toggle" title="Toggle dark mode (Ctrl+Shift+D)">
                     <i class="ti ti-moon"></i>
                 </a>
-                <a href="#" class="topbar-btn" id="btn-restart-csfv2" title="Restart CSF-eUI">
-                    <i class="ti ti-refresh"></i>
-                </a>
-                <a href="#" class="topbar-btn" id="btn-reboot-server" title="Reboot server (the whole machine)">
-                    <i class="ti ti-power"></i>
-                </a>
-                <a href="/logout" class="topbar-btn" title="Logout">
-                    <i class="ti ti-logout"></i>
-                </a>
+                {% set uname = session.get('username') or 'admin' %}
+                <div class="dropdown topbar-user-wrap">
+                    <button type="button" class="topbar-user dropdown-toggle" data-toggle="dropdown" aria-label="Account menu">
+                        <span class="topbar-avatar">{{ uname[:1] | upper }}</span>
+                        <span class="topbar-user-name">{{ uname }}</span>
+                        <i class="ti ti-chevron-down"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-right">
+                        <li class="dropdown-header">Signed in as {{ uname }}{% if session.get('role') == 'viewer' %} &middot; read-only{% endif %}</li>
+                        <li><a href="/settings"><i class="ti ti-adjustments-horizontal"></i> Settings</a></li>
+                        <li><a href="/login-history"><i class="ti ti-login"></i> Login history</a></li>
+                        <li class="divider"></li>
+                        <li><a href="#" id="btn-restart-csfv2"><i class="ti ti-refresh"></i> Restart CSF-eUI</a></li>
+                        <li><a href="#" id="btn-reboot-server" class="text-danger"><i class="ti ti-power"></i> Reboot server&hellip;</a></li>
+                        <li class="divider"></li>
+                        <li><a href="/logout"><i class="ti ti-logout"></i> Sign out</a></li>
+                    </ul>
+                </div>
             </div>
         </div>
 
