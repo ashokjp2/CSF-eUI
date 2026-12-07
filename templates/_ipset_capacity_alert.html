@@ -1,0 +1,18 @@
+{# Shown when a country in the CC_* lists has more ranges than LF_IPSET_MAXELEM allows.
+   csf --initup hangs on a full ipset, which leaves the firewall half-built. Needs ipset_cap from ipset_capacity.check(). #}
+{% if ipset_cap and ipset_cap.over %}
+{% set top = ipset_cap.over[0] %}
+<div class="alert alert-danger ipset-cap-alert">
+    <div class="ipset-cap-text">
+        <b>Country lists are too large for the IP-set limit.</b>
+        {% for s in ipset_cap.over %}{{ s.country }} {{ s.family }} has {{ '{:,}'.format(s.entries) }} ranges{{ ', ' if not loop.last }}{% endfor %};
+        <span class="mono">LF_IPSET_MAXELEM</span> is {{ '{:,}'.format(ipset_cap.maxelem) }}.
+        csf can hang while starting, which leaves the firewall half-applied.
+    </div>
+    {% if session.get('role') != 'viewer' %}
+    <button type="button" class="btn btn-danger btn-sm js-ipset-fix" data-value="{{ ipset_cap.recommended }}">
+        Raise limit to {{ '{:,}'.format(ipset_cap.recommended) }} and restart firewall
+    </button>
+    {% endif %}
+</div>
+{% endif %}

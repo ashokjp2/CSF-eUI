@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ _DEFAULT_CACHE_TTL = 12 * 3600
 
 UPDATE_SERVICE_UNIT = "/etc/systemd/system/csfv2-update-check.service"
 UPDATE_TIMER_UNIT = "/etc/systemd/system/csfv2-update-check.timer"
+CSFV2_SERVICE_UNIT = "/etc/systemd/system/csfv2.service"
 
 _UPDATE_SERVICE_CONTENT = """[Unit]
 Description=CSF-eUI version check
@@ -187,6 +189,53 @@ def _repair_docker_chain_guard():
         return ["Docker chain guard verified active."]
     except (OSError, subprocess.TimeoutExpired) as exc:
         return [f"WARNING: Docker chain guard repair failed: {exc}"]
+
+
+def _repair_service_ordering():
+    """Stop csfv2.service from waiting for csf and lfd to start.
+
+    Older installs wrote After=/Wants= csf.service lfd.service. csf's start is a
+    oneshot that can hang (for example a country ipset over LF_IPSET_MAXELEM);
+    systemd then never started the UI either, removing the tool needed to fix it.
+    csf and lfd are enabled on their own, so the ordering is not needed. Only
+    those unit names are removed from the [Unit] dependency lines; safe to re-run.
+    Takes effect at the next boot (daemon-reload only, no restart).
+    """
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return ["WARNING: systemctl is unavailable; skipped service ordering repair."]
+    try:
+        with open(CSFV2_SERVICE_UNIT) as f:
+            text = f.read()
+    except FileNotFoundError:
+        return ["csfv2.service not found; skipped service ordering repair."]
+    except OSError as exc:
+        return [f"WARNING: could not read csfv2.service: {exc}"]
+
+    drop = {"csf.service", "lfd.service"}
+    out = []
+    for line in text.splitlines(keepends=True):
+        m = re.match(r"^(After|Wants|Requires|BindsTo)=(.*?)\s*$", line)
+        if m:
+            units = m.group(2).split()
+            kept = [u for u in units if u not in drop]
+            if kept != units:
+                if kept:
+                    out.append(f"{m.group(1)}={' '.join(kept)}\n")
+                continue
+        out.append(line)
+    new_text = "".join(out)
+    if new_text == text:
+        return ["CSF-eUI service ordering verified."]
+    try:
+        shutil.copy2(CSFV2_SERVICE_UNIT, f"{CSFV2_SERVICE_UNIT}.bak-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}")
+        _write_if_changed(CSFV2_SERVICE_UNIT, new_text, 0o644)
+        r = subprocess.run([systemctl, "daemon-reload"], capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            return [f"WARNING: daemon-reload failed after service ordering repair: {(r.stderr or r.stdout).strip()}"]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [f"WARNING: service ordering repair failed: {exc}"]
+    return ["CSF-eUI service no longer waits for csf/lfd to start (applies from the next boot)."]
 
 
 def _get_cache_ttl():
@@ -539,6 +588,8 @@ def run_update_stream(force=False):
         yield from _sse(timer_message)
     for guard_message in _repair_docker_chain_guard():
         yield from _sse(guard_message)
+    for unit_message in _repair_service_ordering():
+        yield from _sse(unit_message)
     for ipset_message in _ensure_ipset():
         yield from _sse(ipset_message)
 

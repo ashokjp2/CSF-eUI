@@ -447,6 +447,9 @@ def save_csf_conf(changes):
         return {"success": False, "error": "Invalid configuration key or value"}
     if not os.path.exists(CSF_CONF):
         return {"success": False, "error": "csf.conf not found"}
+    adjusted = _ipset_maxelem_adjustment(changes)
+    if adjusted:
+        changes = dict(changes, **adjusted)
     with open(CSF_CONF) as f:
         lines = f.readlines()
     for i, line in enumerate(lines):
@@ -458,7 +461,49 @@ def save_csf_conf(changes):
                 lines[i] = f'{key} = "{changes[key]}"\n'
     with open(CSF_CONF, "w") as f:
         f.writelines(lines)
+    if adjusted:
+        return {"success": True, "adjusted": adjusted,
+                "note": f"LF_IPSET_MAXELEM raised to {adjusted['LF_IPSET_MAXELEM']} so the country lists fit their ipsets."}
     return {"success": True}
+
+
+_IPSET_KEYS = ("LF_IPSET", "LF_IPSET_MAXELEM", "CC_DENY", "CC_ALLOW", "CC_ALLOW_FILTER",
+               "CC_ALLOW_PORTS", "CC_DENY_PORTS", "CC_ALLOW_SMTPAUTH")
+
+
+def _ipset_maxelem_adjustment(changes):
+    """When a save touches the country lists or ipset settings, raise LF_IPSET_MAXELEM
+    if a country's zone would not fit (csf --initup hangs on a full ipset). Never lowers it."""
+    if not any(k in changes for k in _IPSET_KEYS):
+        return None
+    try:
+        from csf_backend import ipset_capacity
+        merged = dict(load_csf_conf(), **changes)
+        need = ipset_capacity.required_maxelem(merged)
+    except Exception:
+        return None
+    return {"LF_IPSET_MAXELEM": str(need)} if need else None
+
+
+def raise_ipset_maxelem_and_restart():
+    """Set LF_IPSET_MAXELEM to what the country lists need, then restart csf and lfd
+    through systemd without waiting. A restart job also replaces a csf start that is
+    stuck on a full ipset."""
+    from csf_backend import ipset_capacity
+    report = ipset_capacity.check(load_csf_conf())
+    if not report["over"]:
+        return {"success": False, "error": "The country lists already fit LF_IPSET_MAXELEM."}
+    value = str(report["recommended"])
+    saved = save_csf_conf({"LF_IPSET_MAXELEM": value})
+    if not saved.get("success"):
+        return saved
+    r1 = run_command(["systemctl", "restart", "--no-block", "csf.service"], timeout=30)
+    r2 = run_command(["systemctl", "restart", "--no-block", "lfd.service"], timeout=30)
+    if not (r1.get("success") and r2.get("success")):
+        err = (r1.get("stderr") or r2.get("stderr") or "").strip()
+        return {"success": False, "error": f"LF_IPSET_MAXELEM set to {value}, but the firewall restart failed: {err}"}
+    return {"success": True, "value": value,
+            "message": f"LF_IPSET_MAXELEM set to {value}. The firewall is restarting; loading large countries can take a minute."}
 
 
 # File management

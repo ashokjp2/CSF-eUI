@@ -37,6 +37,12 @@ COUNTRIES = {
 }
 
 
+def _with_note(message, saved):
+    """Append save_csf_conf's note (e.g. LF_IPSET_MAXELEM was raised) to a success message."""
+    note = saved.get("note") if isinstance(saved, dict) else None
+    return f"{message} {note}" if note else message
+
+
 def get_country_config():
     conf = csf.load_csf_conf()
     deny_raw = conf.get("CC_DENY", "")
@@ -73,11 +79,13 @@ def update_country_list(list_type, codes):
 
     valid_codes = [c.strip().upper() for c in codes if c.strip().upper() in COUNTRIES]
     setting = "CC_DENY" if list_type == "deny" else "CC_ALLOW"
-    csf.save_csf_conf({setting: ",".join(valid_codes)})
+    saved = csf.save_csf_conf({setting: ",".join(valid_codes)})
+    if not saved.get("success"):
+        return saved
 
     return {
         "success": True,
-        "message": f"{setting} updated with {len(valid_codes)} countries. Restart CSF to apply.",
+        "message": _with_note(f"{setting} updated with {len(valid_codes)} countries. Restart CSF to apply.", saved),
         "codes": valid_codes,
     }
 
@@ -94,8 +102,10 @@ def add_country(list_type, code):
     if code in codes:
         return {"success": False, "error": f"{code} is already in {setting}"}
     codes.append(code)
-    csf.save_csf_conf({setting: ",".join(codes)})
-    return {"success": True, "message": f"{COUNTRIES[code]} ({code}) added to {setting}. Restart CSF to apply."}
+    saved = csf.save_csf_conf({setting: ",".join(codes)})
+    if not saved.get("success"):
+        return saved
+    return {"success": True, "message": _with_note(f"{COUNTRIES[code]} ({code}) added to {setting}. Restart CSF to apply.", saved)}
 
 
 def remove_country(list_type, code):
@@ -107,5 +117,7 @@ def remove_country(list_type, code):
     if code not in codes:
         return {"success": False, "error": f"{code} is not in {setting}"}
     codes.remove(code)
-    csf.save_csf_conf({setting: ",".join(codes)})
+    saved = csf.save_csf_conf({setting: ",".join(codes)})
+    if not saved.get("success"):
+        return saved
     return {"success": True, "message": f"{COUNTRIES.get(code, code)} removed from {setting}. Restart CSF to apply."}

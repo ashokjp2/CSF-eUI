@@ -2712,3 +2712,8 @@ pre { border-radius: 6px; font-size: 12px; }
     .topbar-user-name { display: none; }
     .stat-card { border-right: 0 !important; border-bottom: 1px solid var(--panel-border) !important; }
 }
+
+/* IP-set capacity warning (dashboard, Country Blocks) */
+.ipset-cap-alert { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.ipset-cap-alert .ipset-cap-text { flex: 1; min-width: 260px; }
+.ipset-cap-alert .mono { font-family: var(--font-mono); font-size: 12px; }

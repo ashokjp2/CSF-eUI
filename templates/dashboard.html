@@ -29,6 +29,8 @@
 
 <div class="dash">
 
+{% include "_ipset_capacity_alert.html" %}
+
 <!-- Status line: plain when healthy, tinted box when something needs attention -->
 {% if status.enabled and not status.testing and status.lfd_running %}
 <div class="dash-status dash-status-ok">

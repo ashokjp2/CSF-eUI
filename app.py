@@ -25,6 +25,7 @@ from csf_backend import passkeys
 from csf_backend import shield
 from csf_backend import drift
 from csf_backend import system_stats
+from csf_backend import ipset_capacity
 from csf_backend import ip_utils
 from csf_backend import quick_config
 from csf_backend import docker_log_monitor
@@ -100,6 +101,9 @@ if os.path.isdir("/run/systemd/system") and getattr(os, "geteuid", lambda: 1)() 
     for _guard_message in app_updater._repair_docker_chain_guard():
         if _guard_message.startswith("WARNING"):
             app.logger.error(_guard_message)
+    for _unit_message in app_updater._repair_service_ordering():
+        if _unit_message.startswith("WARNING"):
+            app.logger.error(_unit_message)
     # Passkeys need the 'webauthn' package; a file deploy or git pull does not run pip, so do it here.
     passkeys.ensure_installed()
 
@@ -644,6 +648,7 @@ def dashboard():
         "dashboard.html",
         status=status,
         conf=conf,
+        ipset_cap=ipset_capacity.check(conf),
         has_cluster=has_cluster,
         has_docker=has_docker,
         has_wireguard=has_wg,
@@ -3044,7 +3049,19 @@ def api_analytics():
 @login_required
 def countries_page():
     data = country_manager.get_country_config()
-    return render_template("countries.html", status=get_firewall_status(), countries=data)
+    return render_template("countries.html", status=get_firewall_status(), countries=data,
+                           ipset_cap=ipset_capacity.check(csf.load_csf_conf()))
+
+
+@app.route("/api/ipset-capacity/fix", methods=["POST"])
+@login_required
+def api_ipset_capacity_fix():
+    """Raise LF_IPSET_MAXELEM so every country ipset fits, then restart csf and lfd."""
+    result = csf.raise_ipset_maxelem_and_restart()
+    if result.get("success"):
+        audit_log.log_event("config", _actor(), request.remote_addr,
+                            f"LF_IPSET_MAXELEM={result['value']} (country ipsets did not fit); csf+lfd restarted")
+    return jsonify(result)
 
 
 @app.route("/api/country/add", methods=["POST"])

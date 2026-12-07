@@ -306,8 +306,7 @@ section "Installing systemd service"
 cat > /etc/systemd/system/${SERVICE_NAME}.service <<EOF
 [Unit]
 Description=CSF-eUI - ConfigServer Security & Firewall Web UI
-After=network.target csf.service lfd.service
-Wants=csf.service lfd.service
+After=network.target
 
 [Service]
 Type=simple

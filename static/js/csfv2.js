@@ -992,6 +992,25 @@ $(document).ready(function() {
     });
 
     // Auto refresh stats if stat widgets exist
+    // Country ipsets over LF_IPSET_MAXELEM: raise the limit and restart csf + lfd
+    $(document).on('click', '.js-ipset-fix', function() {
+        var btn = $(this), value = btn.data('value');
+        if (!confirm('Set LF_IPSET_MAXELEM to ' + value + ' and restart csf and lfd?\n\nLoading large countries can take a minute; the page may be slow meanwhile.')) return;
+        btn.prop('disabled', true).text('Restarting firewall…');
+        $.post('/api/ipset-capacity/fix').done(function(r) {
+            if (r.success) {
+                CSFv2.toast(r.message, 'success', 8000);
+                btn.closest('.ipset-cap-alert').slideUp(200);
+            } else {
+                CSFv2.toast(r.error || 'Could not apply the fix', 'danger', 8000);
+                btn.prop('disabled', false).text('Try again');
+            }
+        }).fail(function() {
+            CSFv2.toast('Request failed', 'danger', 6000);
+            btn.prop('disabled', false).text('Try again');
+        });
+    });
+
     if ($('.stat-card, .sum-cell').length > 0) {
         CSFv2.startAutoRefresh(10000);
     }
