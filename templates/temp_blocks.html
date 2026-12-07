@@ -74,7 +74,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var ips = [];
     $('.geo-ip').each(function() { ips.push($(this).data('ip')); });
@@ -89,7 +89,7 @@ $(function() {
                 var ip = $(this).data('ip');
                 var geo = data[ip];
                 if (geo && geo.country_code && geo.country_code !== 'XX') {
-                    var flag = '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' +
+                    var flag = '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' +
                         geo.country_code.toLowerCase() + '.svg" style="height:12px;margin-right:4px" title="' +
                         geo.country + ' - ' + (geo.city || '') + '">';
                     $(this).prepend(flag);

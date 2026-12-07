@@ -21,7 +21,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function loadAudit(type) {
         $.getJSON('/api/audit', {type: type}, function(data) {

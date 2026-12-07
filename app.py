@@ -9,9 +9,10 @@ import threading
 import hmac
 import traceback
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    session, flash, jsonify, Response,
+    session, flash, jsonify, Response, g,
 )
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +22,8 @@ from csf_backend import docker_manager as docker
 from csf_backend import wireguard_manager as wg
 from csf_backend import auth
 from csf_backend import passkeys
+from csf_backend import shield
+from csf_backend import drift
 from csf_backend import system_stats
 from csf_backend import ip_utils
 from csf_backend import quick_config
@@ -99,6 +102,17 @@ if os.path.isdir("/run/systemd/system") and getattr(os, "geteuid", lambda: 1)() 
             app.logger.error(_guard_message)
     # Passkeys need the 'webauthn' package; a file deploy or git pull does not run pip, so do it here.
     passkeys.ensure_installed()
+
+    def _shield_startup():
+        # ipset may need installing (apt), and an update may change the managed csfpost block.
+        for _msg in app_updater._ensure_ipset():
+            if _msg.startswith("WARNING"):
+                app.logger.error(_msg)
+        try:
+            shield.reapply_if_changed()
+        except Exception as _e:
+            app.logger.error("shield re-apply failed: %s", _e)
+    threading.Thread(target=_shield_startup, name="csfv2-shield-startup", daemon=True).start()
 app.secret_key = (os.environ.get("CSFV2_SECRET_KEY")
                   or os.environ.get("SECRET_KEY")
                   or secrets.token_hex(32))
@@ -170,10 +184,11 @@ def set_security_headers(response):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://code.jquery.com https://maxcdn.bootstrapcdn.com; "
-        "style-src 'self' 'unsafe-inline' https://maxcdn.bootstrapcdn.com https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
-        "font-src 'self' https://maxcdn.bootstrapcdn.com https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
-        "img-src 'self' data: https://cdnjs.cloudflare.com; "
+        f"script-src 'self' 'nonce-{_csp_nonce()}'; "
+        "script-src-attr 'none'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "font-src 'self'; "
+        "img-src 'self' data: https://*.tile.openstreetmap.org; "
         "connect-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; "
         "frame-ancestors 'self';"
@@ -186,10 +201,46 @@ def inject_app_version():
     return {"app_version": app_updater.get_current_version()}
 
 
+@app.context_processor
+def inject_drift():
+    if not session.get("logged_in"):
+        return {"drift_pending": []}
+    try:
+        return {"drift_pending": drift.pending()}
+    except Exception:
+        return {"drift_pending": []}
+
+
+@app.after_request
+def refresh_drift_baseline(response):
+    """Changes made through the UI/API are known-good; anything else shows up as drift."""
+    if (request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400
+            and (session.get("logged_in") or getattr(g, "api_token", None))
+            and not request.path.startswith(("/drift/", "/login", "/logout"))):
+        try:
+            drift.refresh_baseline()
+        except Exception as e:
+            logging.getLogger(__name__).warning("drift baseline refresh failed: %s", e)
+    return response
+
+
 def _get_csrf_token():
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_hex(32)
     return session["csrf_token"]
+
+
+def _csp_nonce():
+    """Per-request nonce for inline <script> blocks (CSP has no 'unsafe-inline' for scripts)."""
+    nonce = getattr(g, "csp_nonce", None)
+    if not nonce:
+        nonce = g.csp_nonce = secrets.token_urlsafe(18)
+    return nonce
+
+
+@app.context_processor
+def inject_csp_nonce():
+    return {"csp_nonce": _csp_nonce()}
 
 
 @app.context_processor
@@ -235,6 +286,23 @@ def ti_icon(name):
     return " ".join([_TI_MAP.get(parts[0], parts[0])] + parts[1:])
 
 
+@app.template_filter("ago")
+def ago_filter(ts):
+    """Jinja filter: epoch seconds -> '5 min ago' / 'in 3 h'."""
+    try:
+        delta = time.time() - float(ts)
+    except (TypeError, ValueError):
+        return "-"
+    future, delta = delta < 0, abs(delta)
+    for unit, size in (("d", 86400), ("h", 3600), ("min", 60)):
+        if delta >= size:
+            text = f"{int(delta // size)} {unit}"
+            break
+    else:
+        return "just now"
+    return f"in {text}" if future else f"{text} ago"
+
+
 VIEWER_POST_OK = ("/settings", "/quick/search", "/logs/tail", "/logs/grep", "/login", "/logout", "/api/ip/lookup")
 
 
@@ -245,7 +313,8 @@ def validate_session():
     user = auth.load_auth_config().get("users", {}).get(session.get("username"))
     fingerprint = session.get("auth_fingerprint", "")
     if (not user or not hmac.compare_digest(fingerprint, auth.session_fingerprint(user))
-            or not auth.valid_session(session.get("session_id"), session.get("username"), fingerprint)
+            or not auth.valid_session(session.get("session_id"), session.get("username"), fingerprint,
+                                      ip=request.remote_addr)
             or not auth.is_ip_allowed(request.remote_addr) or auth.is_ip_banned(request.remote_addr)):
         auth.revoke_session(session.get("session_id"))
         session.clear()
@@ -379,7 +448,8 @@ def _complete_login(username, remote_ip):
     session["username"] = username
     session["role"] = auth.get_role(username)
     session["auth_fingerprint"] = auth.session_fingerprint(user)
-    session["session_id"] = auth.create_session(username, session["auth_fingerprint"])
+    session["session_id"] = auth.create_session(username, session["auth_fingerprint"], ip=remote_ip,
+                                                user_agent=request.headers.get("User-Agent", ""))
     session.permanent = True
     auth.clear_failed(remote_ip)
     login_history.record_login(username, remote_ip, True)
@@ -1756,6 +1826,21 @@ def settings_view():
                                               request.form.get("name", ""))
             flash(msg, "success" if ok else "danger")
             return redirect(url_for("settings_view") + "#twofactor")
+        elif action in ("session_revoke", "session_revoke_others"):
+            me = session.get("username", "")
+            if action == "session_revoke_others":
+                n = auth.revoke_user_sessions(me, keep_token=session.get("session_id"))
+                audit_log.log_event("config_change", me, request.remote_addr, f"Signed out {n} other session(s)")
+                flash(f"Signed out {n} other session(s)", "success")
+            else:
+                # Admins may end anyone's session; everyone else only their own.
+                owner = auth.revoke_session_by_id(request.form.get("session", ""), None if _is_admin() else me)
+                if owner:
+                    audit_log.log_event("config_change", me, request.remote_addr, f"Ended a session of '{owner}'")
+                    flash("Session ended", "success")
+                else:
+                    flash("Session not found (it may have already ended)", "warning")
+            return redirect(url_for("settings_view") + "#sessions")
         elif action in ("add_user", "set_role", "delete_user", "token_create", "token_revoke"):
             if not _is_admin():
                 flash("Only admins can manage users and tokens", "danger")
@@ -1783,6 +1868,7 @@ def settings_view():
             elif action == "delete_user":
                 ok, msg = auth.delete_user(request.form.get("username", ""), me)
                 if ok:
+                    auth.revoke_user_sessions(request.form.get("username", ""))
                     audit_log.log_event("config_change", me, request.remote_addr, f"Deleted user '{request.form.get('username')}'")
                 flash(msg, "success" if ok else "danger")
             elif action == "token_create":
@@ -1810,6 +1896,7 @@ def settings_view():
         tokens=api_tokens.list_tokens() if _is_admin() else [], token_scopes=api_tokens.SCOPES,
         new_api_token=session.pop("new_api_token", None),
         host_url=request.host_url.rstrip("/"),
+        sessions=auth.list_sessions(None if _is_admin() else username, session.get("session_id")),
     )
 
 
@@ -3701,6 +3788,93 @@ def api_impact():
     return jsonify(impact.block(target) if kind == "block" else impact.port(target))
 
 
+# --- Shield: web-probe blocking, tripwire ports, Docker default-deny ---
+
+@app.route("/shield")
+@login_required
+def shield_page():
+    st = shield.status()
+    return render_template("shield.html", status=get_firewall_status(), shield=st,
+                           docker=shield.docker_preview(st["conf"]), is_admin=_is_admin())
+
+
+@app.route("/api/shield/status")
+@login_required
+def api_shield_status():
+    return jsonify(shield.status())
+
+
+@app.route("/api/shield/save", methods=["POST"])
+@login_required
+def api_shield_save():
+    d = request.get_json(silent=True) or {}
+    section, values = d.get("section", ""), d.get("values") or {}
+    if not isinstance(values, dict):
+        return jsonify({"success": False, "error": "Invalid request"}), 400
+    ok, msg, conf = shield.save_config(section, values)
+    if ok or msg.startswith("Saved"):
+        audit_log.log_event("config_change", _actor(), request.remote_addr,
+                            f"Shield {section} settings changed: {json.dumps(conf.get(section, {}), sort_keys=True)[:300]}")
+    return jsonify({"success": ok, "message": msg, "error": "" if ok else msg})
+
+
+@app.route("/api/shield/unblock", methods=["POST"])
+@login_required
+def api_shield_unblock():
+    d = request.get_json(silent=True) or {}
+    base = {"webprobe": shield.SET_WEB, "tripwire": shield.SET_TRIP}.get(d.get("set"))
+    ip = str(d.get("ip") or "").strip()
+    if not base or not ip:
+        return jsonify({"success": False, "error": "Invalid request"}), 400
+    ok = shield.unblock(base, ip)
+    if ok:
+        audit_log.log_event("unblock", _actor(), request.remote_addr, f"Shield ({d.get('set')}) unblocked {ip}")
+    return jsonify({"success": ok, "error": "" if ok else "Not found in the block list"})
+
+
+@app.route("/api/shield/check-ports", methods=["POST"])
+@login_required
+def api_shield_check_ports():
+    d = request.get_json(silent=True) or {}
+    ports = shield._clean_ports(d.get("ports", ""))
+    return jsonify({"ports": ports, "conflicts": shield.tripwire_conflicts(ports)})
+
+
+# --- Config changes made outside the UI ---
+
+@app.route("/drift")
+@login_required
+def drift_page():
+    return render_template("drift.html", status=get_firewall_status(), rows=drift.details(), is_admin=_is_admin())
+
+
+@app.route("/drift/accept", methods=["POST"])
+@login_required
+def drift_accept():
+    name = request.form.get("name", "")
+    if drift.accept(name):
+        audit_log.log_event("config_change", _actor(), request.remote_addr, f"Accepted outside change to {name}")
+        flash(f"Accepted the current {name} as known-good", "success")
+    return redirect(url_for("drift_page"))
+
+
+@app.route("/drift/restore", methods=["POST"])
+@login_required
+def drift_restore():
+    name = request.form.get("name", "")
+    ok, msg = drift.restore(name)
+    if ok:
+        r = csf.csf_restart()
+        audit_log.log_event("config_change", _actor(), request.remote_addr, f"Restored {name} to the last known-good copy")
+        if r.get("success", True):
+            flash(f"{msg} and restarted the firewall", "success")
+        else:
+            flash(f"{msg}, but the firewall restart reported a problem: {(r.get('stderr') or r.get('output') or '')[:200]}", "warning")
+    else:
+        flash(msg, "danger")
+    return redirect(url_for("drift_page"))
+
+
 # --- Blocklist feeds ---
 
 @app.route("/blocklist-feeds")
@@ -4072,6 +4246,95 @@ def api_servers_profile():
     if not body["dry_run"]:
         audit_log.log_event("config_change", _actor(), request.remote_addr, f"Pushed profile ({len(values)} keys) to " + ", ".join(x["name"] for x in out))
     return jsonify({"success": True, "results": out, "keys": keys})
+
+
+def _plain_allow_entries():
+    """{entry: comment} for plain IP/CIDR lines of csf.allow (advanced rule lines are host-specific)."""
+    out = {}
+    try:
+        with open("/etc/csf/csf.allow") as f:
+            for line in f:
+                body, _, comment = line.partition("#")
+                entry = body.strip()
+                if entry and not entry.startswith("Include") and "|" not in entry and csf.valid_ip(entry):
+                    out[entry] = comment.strip()[:120]
+    except OSError:
+        pass
+    return out
+
+
+@app.route("/api/v1/lists", methods=["GET"])
+@login_required
+def api_v1_lists():
+    err = _require_scope("read")
+    if err:
+        return err
+    return jsonify({"allow": _plain_allow_entries()})
+
+
+@app.route("/api/servers/compare")
+@login_required
+def api_servers_compare():
+    """Compare this server's CSF profile settings and csf.allow with every fleet server."""
+    conf = csf.load_csf_conf()
+    local_conf = {k: conf.get(k, "") for k in PROFILE_KEYS if k in conf}
+    local_allow = _plain_allow_entries()
+    targets = fleet._load()["servers"]
+
+    def one(s):
+        c = fleet._request(s, "/api/v1/config")
+        lst = fleet._request(s, "/api/v1/lists")
+        return s, c, lst
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        fetched = list(pool.map(one, targets))
+    servers_out, diff_keys = [], set()
+    for s, c, lst in fetched:
+        entry = {"id": s["id"], "name": s["name"], "ok": c["ok"], "error": c.get("error", "")}
+        if c["ok"]:
+            remote = c.get("data") or {}
+            entry["config"] = remote
+            diff_keys.update(k for k in local_conf if str(remote.get(k, "")) != str(local_conf[k]))
+        if lst["ok"]:
+            remote_allow = (lst.get("data") or {}).get("allow") or {}
+            entry["allow_missing"] = sorted(e for e in local_allow if e not in remote_allow)
+            entry["allow_extra"] = sorted(e for e in remote_allow if e not in local_allow)[:200]
+        else:
+            too_old = "404" in lst.get("error", "")
+            entry["allow_error"] = ("This server's CSF-eUI is too old to compare allow lists (update it)"
+                                    if too_old else lst.get("error", ""))
+        servers_out.append(entry)
+    rows = [{"key": k, "local": local_conf[k], "remote": {e["id"]: (e.get("config") or {}).get(k) for e in servers_out}}
+            for k in PROFILE_KEYS if k in diff_keys]
+    return jsonify({"rows": rows, "servers": servers_out, "local_allow_count": len(local_allow)})
+
+
+@app.route("/api/servers/push-allow", methods=["POST"])
+@login_required
+def api_servers_push_allow():
+    """Add this server's csf.allow entries (plain IPs/CIDRs) to the chosen fleet servers."""
+    d = request.get_json(silent=True) or {}
+    local_allow = _plain_allow_entries()
+    entries = [e for e in (d.get("entries") or []) if e in local_allow][:200]
+    targets = [s for s in fleet._load()["servers"] if s["id"] in (d.get("servers") or [])]
+    if not entries or not targets:
+        return jsonify({"success": False, "error": "Pick servers and entries to push"}), 400
+
+    def one(s):
+        ok, errors = 0, []
+        for e in entries:
+            r = fleet._request(s, "/api/v1/allow", {"ip": e, "comment": local_allow[e] or "synced from fleet"})
+            if r["ok"] and (r.get("data") or {}).get("success", True):
+                ok += 1
+            else:
+                errors.append(f"{e}: {r.get('error') or (r.get('data') or {}).get('output', 'failed')}"[:120])
+        return {"id": s["id"], "name": s["name"], "ok": not errors, "added": ok, "errors": errors[:5]}
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        out = list(pool.map(one, targets))
+    audit_log.log_event("config_change", _actor(), request.remote_addr,
+                        f"Pushed {len(entries)} allow entr{'y' if len(entries) == 1 else 'ies'} to " + ", ".join(x["name"] for x in out))
+    return jsonify({"success": all(x["ok"] for x in out), "results": out})
 
 
 # --- Safe apply (restart with automatic rollback) ---

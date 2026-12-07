@@ -2,7 +2,7 @@
 {% block page_title %}GeoIP Map{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<link rel="stylesheet" href="/static/vendor/leaflet/1.9.4/leaflet.min.css" />
 <style>
     #map { height: 500px; width: 100%; border-radius: 4px; }
     .marker-cluster { background: rgba(255,82,82,0.3); border-radius: 50%; text-align: center; color: #fff; font-weight: bold; }
@@ -86,8 +86,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce }}" src="/static/vendor/leaflet/1.9.4/leaflet.min.js"></script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
     var map = L.map('map', { scrollWheelZoom: true }).setView([20, 0], 2);

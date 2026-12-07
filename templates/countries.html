@@ -32,7 +32,7 @@
                             {% if countries.denied %}
                             {% for c in countries.denied %}
                             <div class="country-item" data-code="{{ c.code }}" style="display:flex; align-items:center; padding:6px 8px; border-bottom:1px solid #eee">
-                                <img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/{{ c.code|lower }}.svg" style="height:16px; width:24px; margin-right:8px" alt="{{ c.code }}">
+                                <img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/{{ c.code|lower }}.svg" style="height:16px; width:24px; margin-right:8px" alt="{{ c.code }}">
                                 <span style="flex:1">{{ c.name }}</span>
                                 <span class="label label-default" style="margin-right:8px">{{ c.code }}</span>
                                 <button class="btn btn-xs btn-success remove-country" data-list="deny" data-code="{{ c.code }}" title="Unblock">
@@ -88,7 +88,7 @@
                             {% if countries.allowed %}
                             {% for c in countries.allowed %}
                             <div class="country-item" data-code="{{ c.code }}" style="display:flex; align-items:center; padding:6px 8px; border-bottom:1px solid #eee">
-                                <img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/{{ c.code|lower }}.svg" style="height:16px; width:24px; margin-right:8px" alt="{{ c.code }}">
+                                <img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/{{ c.code|lower }}.svg" style="height:16px; width:24px; margin-right:8px" alt="{{ c.code }}">
                                 <span style="flex:1">{{ c.name }}</span>
                                 <span class="label label-default" style="margin-right:8px">{{ c.code }}</span>
                                 <button class="btn btn-xs btn-danger remove-country" data-list="allow" data-code="{{ c.code }}" title="Remove">
@@ -117,7 +117,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function countryAction(url, data) {
         $.ajax({

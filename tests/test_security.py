@@ -35,6 +35,10 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "UI_ALLOW", str(tmp_path / "ui.allow"))
     monkeypatch.setattr(auth, "UI_BAN", str(tmp_path / "ui.ban"))
     monkeypatch.setattr(api_tokens, "TOKENS_PATH", str(tmp_path / "tokens.json"))
+    from csf_backend import drift
+    monkeypatch.setattr(drift, "BASE_DIR", str(tmp_path / "drift"))
+    monkeypatch.setattr(drift, "STATE_PATH", str(tmp_path / "drift" / "state.json"))
+    monkeypatch.setattr(drift, "WATCHED", {"csf.conf": str(tmp_path / "csf.conf.watched")})
     monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: None)
     monkeypatch.setattr(notifications, "start_watcher", lambda: None)
     monkeypatch.setattr(notifications, "event", lambda *a, **k: None)
@@ -317,7 +321,7 @@ def test_shared_html_escaping_and_process_rendering(site, tmp_path):
     script += "assert.strictEqual(sandbox.CSFv2.escapeHtml(null), '');\n"
     # Exercise the process-table callback with attacker-controlled command data.
     template = Path("templates/processes.html").read_text(encoding="utf-8")
-    process_script = re.search(r"<script>(.*?)</script>", template, re.S)[1]
+    process_script = re.search(r"<script[^>]*>(.*?)</script>", template, re.S)[1]
     script += "let output = {}; const chain = {on:()=>chain,html:(s)=>{output.table=s;return chain;},text:()=>chain};\n"
     script += "sandbox.$ = function(arg) {if(typeof arg === 'function') arg();return chain;};\n"
     script += "sandbox.$.getJSON = function(url, args, cb) {if (url !== '/api/processes') return; cb({processes:[{pid:1,user:'root',command:'\\\"><img src=x onerror=evil()>',cpu:1,mem:1,stat:'S',start:'now',time:'0'}]});};\n"
@@ -443,3 +447,134 @@ def test_ssl_revoke_limited_to_certificate_directories(tmp_path, monkeypatch):
     secret.write_text("x")
     assert not ssl_manager.revoke_certificate(str(secret))["success"]
     assert not ssl_manager.revoke_certificate("--help")["success"]
+
+
+def test_csp_has_no_inline_scripts_or_outside_hosts(site):
+    client = site.app.test_client()
+    response = client.get("/login")
+    policy = response.headers["Content-Security-Policy"]
+    script_src = next(p for p in policy.split(";") if p.strip().startswith("script-src "))
+    assert "'unsafe-inline'" not in script_src and "'nonce-" in script_src
+    assert "cdnjs" not in policy and "googleapis" not in policy
+    nonce = script_src.split("'nonce-")[1].split("'")[0]
+    body = response.get_data(as_text=True)
+    assert "cdnjs.cloudflare.com" not in body
+    for tag in re.findall(r"<script[^>]*>", body):
+        assert f'nonce="{nonce}"' in tag
+
+
+def test_sessions_list_and_revoke(site):
+    admin, viewer, other = (site.app.test_client() for _ in range(3))
+    sign_in(site, admin)
+    sign_in(site, other)
+    sign_in(site, viewer, "viewer")
+    mine = site.auth.list_sessions("admin")
+    assert len(mine) == 2 and all("fingerprint" not in s and len(s["id"]) == 20 for s in mine)
+    # A viewer cannot end an admin's session.
+    viewer_sid = site.auth.list_sessions("viewer")[0]["id"]
+    viewer.post("/settings", data={"action": "session_revoke", "session": mine[0]["id"], **{"csrf_token": csrf(viewer)["X-CSRFToken"]}})
+    assert len(site.auth.list_sessions("admin")) == 2
+    # Admin signs out other admin sessions, keeping its own.
+    admin.post("/settings", data={"action": "session_revoke_others", "csrf_token": csrf(admin)["X-CSRFToken"]})
+    assert len(site.auth.list_sessions("admin")) == 1
+    assert other.get("/settings").status_code == 302
+    # Admin can end the viewer's session by its public id.
+    admin.post("/settings", data={"action": "session_revoke", "session": viewer_sid, "csrf_token": csrf(admin)["X-CSRFToken"]})
+    assert site.auth.list_sessions("viewer") == []
+    assert admin.get("/settings").status_code == 200
+
+
+def test_shield_page_and_validation(site, tmp_path, monkeypatch):
+    from csf_backend import shield
+    monkeypatch.setattr(shield, "CONF_PATH", str(tmp_path / "shield.json"))
+    monkeypatch.setattr(shield, "STATE_PATH", str(tmp_path / "shield_state.json"))
+    monkeypatch.setattr(shield, "EVENTS_PATH", str(tmp_path / "shield_events.json"))
+    monkeypatch.setattr(shield, "CSFPOST_PATH", str(tmp_path / "csfpost.sh"))
+    monkeypatch.setattr(shield, "CSF_CONF", str(tmp_path / "csf.conf"))
+    monkeypatch.setattr(shield, "ipset_available", lambda: False)
+    monkeypatch.setattr(shield, "_run", lambda *a, **k: (1, ""))
+    (tmp_path / "csf.conf").write_text('TCP_IN = "22,80,443"\nUDP_IN = ""\n')
+    client = site.app.test_client()
+    sign_in(site, client)
+    assert client.get("/shield").status_code == 200
+    h = csrf(client)
+    bad = client.post("/api/shield/save", json={"section": "webprobe", "values": {"mode": "evil"}}, headers=h).get_json()
+    assert not bad["success"]
+    bad = client.post("/api/shield/save", json={"section": "webprobe", "values": {"log_path": "/etc/shadow"}}, headers=h).get_json()
+    assert not bad["success"]
+    # Tripwire on an open CSF port is refused.
+    bad = client.post("/api/shield/save", json={"section": "tripwire", "values": {"enabled": True, "ports": "22,23"}}, headers=h).get_json()
+    assert not bad["success"] and "22" in bad["error"]
+    ok = client.post("/api/shield/save", json={"section": "webprobe", "values": {"mode": "block", "probe_hits": 2}}, headers=h).get_json()
+    assert "Saved" in ok["message"]
+    assert shield.BLOCK_BEGIN in (tmp_path / "csfpost.sh").read_text()
+    # A viewer cannot change Shield settings.
+    viewer = site.app.test_client()
+    sign_in(site, viewer, "viewer")
+    assert viewer.post("/api/shield/save", json={"section": "webprobe", "values": {"mode": "off"}}, headers=csrf(viewer)).status_code == 403
+
+
+def test_shield_classifier_and_protection():
+    from csf_backend import shield
+    probe = shield.parse_line('1.2.3.4 - - [06/Dec/2026:10:00:00 +0000] "GET /.git/config HTTP/1.1" 404 9')
+    assert shield.classify(probe) == "probe"
+    real_wp = shield.parse_line('{"ClientHost":"5.6.7.8","RequestPath":"/wp-login.php","DownstreamStatus":200}')
+    assert shield.classify(real_wp) is None
+    assert shield.is_protected("104.16.0.1", []) == "Cloudflare edge"
+    assert shield.is_protected("192.168.1.5", []) == "private address"
+    assert shield.is_protected("8.8.8.8", []) == ""
+
+
+def test_outside_changes_detected_and_ui_changes_absorbed(site, tmp_path, monkeypatch):
+    from csf_backend import drift
+    watched = tmp_path / "csf.conf.watched"
+    watched.write_text('TCP_IN = "22"\n')
+    assert drift.check() == []                     # first sight becomes the baseline
+    watched.write_text('TCP_IN = "22,3306"\n')     # edited from a shell
+    assert drift.check() == ["csf.conf"]
+    client = site.app.test_client()
+    sign_in(site, client)
+    page = client.get("/settings").get_data(as_text=True)
+    assert "changed outside CSF-eUI" in page
+    # An unrelated UI change must not absorb the pending outside edit.
+    client.post("/settings", data={"action": "session_revoke_others", "csrf_token": csrf(client)["X-CSRFToken"]})
+    assert [p["name"] for p in drift.pending()] == ["csf.conf"]
+    assert '+TCP_IN = "22,3306"' in drift.details()[0]["diff"]
+    monkeypatch.setattr(site.csf, "csf_restart", lambda: {"success": True})
+    client.post("/drift/restore", data={"name": "csf.conf", "csrf_token": csrf(client)["X-CSRFToken"]})
+    assert watched.read_text() == 'TCP_IN = "22"\n' and drift.pending() == []
+    # Once nothing is pending, a UI change refreshes the baseline.
+    watched.write_text('TCP_IN = "22,80"\n')
+    client.post("/settings", data={"action": "session_revoke_others", "csrf_token": csrf(client)["X-CSRFToken"]})
+    assert drift.check() == []
+
+
+def test_fleet_compare_and_allow_sync(site, monkeypatch):
+    monkeypatch.setattr(site.csf, "load_csf_conf", lambda: {"TCP_IN": "22,80,443", "CC_DENY": "CN"})
+    monkeypatch.setattr(site, "_plain_allow_entries", lambda: {"203.0.113.7": "office", "198.51.100.0/24": ""})
+    monkeypatch.setattr(site.fleet, "_load", lambda: {"servers": [{"id": "s1", "name": "web-02", "url": "https://x", "token": "t"}]})
+    sent = []
+
+    def fake_request(server, path, body=None):
+        sent.append((path, body))
+        if path == "/api/v1/config":
+            return {"ok": True, "data": {"TCP_IN": "22,80,443,3306", "CC_DENY": "CN"}}
+        if path == "/api/v1/lists":
+            return {"ok": True, "data": {"allow": {"203.0.113.7": "office", "192.0.2.9": ""}}}
+        return {"ok": True, "data": {"success": True}}
+    monkeypatch.setattr(site.fleet, "_request", fake_request)
+    client = site.app.test_client()
+    sign_in(site, client)
+    r = client.get("/api/servers/compare").get_json()
+    assert [row["key"] for row in r["rows"]] == ["TCP_IN"]
+    assert r["servers"][0]["allow_missing"] == ["198.51.100.0/24"]
+    assert r["servers"][0]["allow_extra"] == ["192.0.2.9"]
+    # Only entries that really are in this server's csf.allow can be pushed.
+    r = client.post("/api/servers/push-allow", json={"servers": ["s1"], "entries": ["198.51.100.0/24", "6.6.6.6"]},
+                    headers=csrf(client)).get_json()
+    assert r["success"] and r["results"][0]["added"] == 1
+    assert [b["ip"] for p, b in sent if p == "/api/v1/allow"] == ["198.51.100.0/24"]
+    viewer = site.app.test_client()
+    sign_in(site, viewer, "viewer")
+    assert viewer.post("/api/servers/push-allow", json={"servers": ["s1"], "entries": ["198.51.100.0/24"]},
+                       headers=csrf(viewer)).status_code == 403

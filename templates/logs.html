@@ -176,7 +176,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 /* ===== SMART VIEW ===== */
 var smartTimer = null;
 
@@ -349,7 +349,7 @@ function loadSmart() {
                         var ip = $(this).data('ip');
                         var g = geo[ip];
                         if (g && g.country_code && g.country_code !== 'XX') {
-                            $(this).prepend('<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' +
+                            $(this).prepend('<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' +
                                 g.country_code.toLowerCase() + '.svg" style="height:12px;margin-right:4px" title="' +
                                 g.country + (g.city ? ' - ' + g.city : '') + '"> ');
                         }

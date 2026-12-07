@@ -44,7 +44,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var allAlerts = [];
 
@@ -72,7 +72,7 @@ $(function() {
             else if (a.severity === 'success') cls = 'list-group-item-success';
             else if (a.severity === 'info') cls = 'list-group-item-info';
 
-            var flag = a.country ? '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + a.country.toLowerCase() + '.svg" style="height:12px; margin:0 4px"> ' : '';
+            var flag = a.country ? '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + a.country.toLowerCase() + '.svg" style="height:12px; margin:0 4px"> ' : '';
             var ipLink = a.ip ? '<a href="/ip-lookup?ip=' + a.ip + '" class="label label-default">' + a.ip + '</a> ' : '';
 
             html += '<div class="list-group-item ' + cls + '" style="padding:6px 12px; font-size:12px" data-cat="' + CSFv2.escapeHtml(a.category) + '" data-search="' + CSFv2.escapeHtml(a.line.toLowerCase()) + '">' +

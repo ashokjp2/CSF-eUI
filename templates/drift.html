@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block page_title %}Outside Changes{% endblock %}
+
+{% block content %}
+<p class="text-muted" style="margin-bottom:15px">CSF-eUI keeps a known-good copy of the main firewall files and checks them every 30 seconds. A file changed by anything other than this UI (a shell edit, a script, another tool) appears here. <strong>Keep</strong> makes the file on disk the new known-good copy. <strong>Undo</strong> puts the known-good copy back and restarts the firewall. csf.deny isn't watched because LFD adds to it all the time.</p>
+
+{% for r in rows %}
+<div class="panel panel-default">
+    <div class="panel-heading">
+        <h4><i class="ti ti-file-diff"></i> {{ r.name }} <small class="text-muted">{{ r.path }}</small></h4>
+        <span class="panel-hint">changed {{ r.detected|ago }} · <span class="text-success">+{{ r.added }}</span> <span class="text-danger">−{{ r.removed }}</span></span>
+    </div>
+    <div class="panel-body">
+        <pre style="max-height:420px;overflow:auto;font-size:12px;line-height:1.45">{% for line in r.diff %}{% if line.startswith('+') and not line.startswith('+++') %}<span class="text-success">{{ line }}</span>{% elif line.startswith('-') and not line.startswith('---') %}<span class="text-danger">{{ line }}</span>{% elif line.startswith('@@') %}<span class="text-info">{{ line }}</span>{% else %}{{ line }}{% endif %}
+{% endfor %}{% if r.truncated %}… (diff truncated){% endif %}</pre>
+        {% if is_admin %}
+        <form method="POST" action="/drift/accept" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="name" value="{{ r.name }}">
+            <button class="btn btn-success btn-sm"><i class="ti ti-check"></i> Keep this change</button>
+        </form>
+        <form method="POST" action="/drift/restore" style="display:inline" data-confirm="Undo the outside change to {{ r.name }} and restart the firewall?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="name" value="{{ r.name }}">
+            <button class="btn btn-danger btn-sm"><i class="ti ti-arrow-back-up"></i> Undo it and restart the firewall</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="panel panel-default"><div class="panel-body text-muted"><i class="ti ti-circle-check text-success"></i> No outside changes. Every watched file matches what CSF-eUI last saw.</div></div>
+{% endfor %}
+{% endblock %}

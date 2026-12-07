@@ -16,7 +16,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
     var HEALTH = {ok: 'Fetching fine', stale: 'Not fetched recently — check the URL or LFD', never: 'Enabled but never fetched yet', empty: 'Fetched but contains no addresses', 'needs-key': 'Needs an API key in the URL', off: 'Disabled'};

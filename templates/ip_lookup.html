@@ -82,7 +82,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
     $(document).on('click', '.lv-raw-toggle', function(e) {

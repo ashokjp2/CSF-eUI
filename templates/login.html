@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CSFv2 - Login</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/csfv2.css') }}">
 </head>
 <body class="login-page">
@@ -62,11 +62,11 @@
             </div>
         </div>
     </div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.4.1/js/bootstrap.min.js"></script>
+    <script nonce="{{ csp_nonce }}" src="/static/vendor/jquery/3.7.1/jquery.min.js"></script>
+    <script nonce="{{ csp_nonce }}" src="/static/vendor/twitter-bootstrap/3.4.1/js/bootstrap.min.js"></script>
     {% if passkey_login %}
-    <script src="{{ url_for('static', filename='js/passkeys.js') }}"></script>
-    <script>
+    <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/passkeys.js') }}"></script>
+    <script nonce="{{ csp_nonce }}">
     (function () {
         var csrf = {{ csrf_token|tojson }};
         var btn = document.getElementById('passkey-login-btn'), msg = document.getElementById('passkey-login-msg');

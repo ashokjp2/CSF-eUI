@@ -117,7 +117,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $('#block-net').on('click', function() {
     var b = $(this), t = b.data('target');
     if (!confirm('Block ' + t + ' (256 addresses)? You can undo it from the bell menu.')) return;

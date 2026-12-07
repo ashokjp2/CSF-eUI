@@ -132,6 +132,29 @@ def _write_if_changed(path, content, mode):
     return True
 
 
+def _ensure_ipset():
+    """Shield (web-probe blocking, tripwire ports) enforces through ipsets; install the tool
+    on servers that lack it. Idempotent; runs on every update and at startup."""
+    if shutil.which("ipset"):
+        return ["ipset present."]
+    apt = shutil.which("apt-get")
+    if not apt:
+        return ["WARNING: ipset is missing and apt-get is unavailable; Shield blocking falls back to csf -td."]
+    try:
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        r = subprocess.run([apt, "install", "-y", "-q", "ipset"], capture_output=True, text=True,
+                           timeout=300, env=env)
+        if r.returncode != 0:
+            subprocess.run([apt, "update", "-q"], capture_output=True, text=True, timeout=300, env=env)
+            r = subprocess.run([apt, "install", "-y", "-q", "ipset"], capture_output=True, text=True,
+                               timeout=300, env=env)
+        if r.returncode == 0 and shutil.which("ipset"):
+            return ["Installed ipset for Shield."]
+        return [f"WARNING: could not install ipset: {(r.stderr or r.stdout).strip()[-200:]}"]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [f"WARNING: could not install ipset: {exc}"]
+
+
 def _repair_docker_chain_guard():
     """Install or upgrade the Docker chain guard script and its timer.
 
@@ -516,6 +539,8 @@ def run_update_stream(force=False):
         yield from _sse(timer_message)
     for guard_message in _repair_docker_chain_guard():
         yield from _sse(guard_message)
+    for ipset_message in _ensure_ipset():
+        yield from _sse(ipset_message)
 
     # pip install
     pip_bin = os.path.join(INSTALL_DIR, "venv/bin/pip")

@@ -992,7 +992,7 @@ $(document).ready(function() {
     });
 
     // Auto refresh stats if stat widgets exist
-    if ($('.stat-card').length > 0) {
+    if ($('.stat-card, .sum-cell').length > 0) {
         CSFv2.startAutoRefresh(10000);
     }
 
@@ -1022,3 +1022,21 @@ $(document).ready(function() {
     });
 
 });
+
+/* CSP-safe replacements for inline event handlers (script-src has no 'unsafe-inline') */
+(function($) {
+    if (!$ || typeof document.addEventListener !== 'function') return;
+    function fnNamed(name) { var fn = window[name]; return typeof fn === 'function' ? fn : null; }
+    $(document).on('click', '[data-call]', function() { var fn = fnNamed($(this).data('call')); if (fn) fn.call(this); });
+    $(document).on('focus', '[data-focus-call]', function() { var fn = fnNamed($(this).data('focus-call')); if (fn) fn.call(this, this); });
+    $(document).on('click', '[data-reload]', function() { location.reload(); });
+    $(document).on('change', 'select[data-autosubmit]', function() { this.form.submit(); });
+    $(document).on('submit', 'form[data-no-submit]', function(e) { e.preventDefault(); });
+    $(document).on('submit', 'form[data-confirm]', function(e) {
+        if (!window.confirm($(this).attr('data-confirm'))) { e.preventDefault(); e.stopImmediatePropagation(); }
+    });
+    document.addEventListener('error', function(e) {
+        var t = e.target;
+        if (t && t.classList && t.classList.contains('hide-on-error')) t.style.display = 'none';
+    }, true);
+})(typeof jQuery !== 'undefined' ? jQuery : null);

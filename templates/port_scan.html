@@ -46,7 +46,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     $('#ps-scan').on('click', function() {
         var btn = $(this);

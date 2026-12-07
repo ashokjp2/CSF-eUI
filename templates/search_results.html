@@ -39,14 +39,14 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var ip = '{{ ip }}';
     if (!ip) return;
     $.getJSON('/api/geoip/' + ip, function(data) {
         if (!data || !data.country) return;
         var flag = data.country_code && data.country_code !== 'XX'
-            ? '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + data.country_code.toLowerCase() + '.svg" style="height:16px;margin-right:6px">'
+            ? '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + data.country_code.toLowerCase() + '.svg" style="height:16px;margin-right:6px">'
             : '';
         $('#geoInfo').html(
             flag + '<strong>' + data.country + '</strong>' +

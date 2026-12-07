@@ -112,7 +112,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var MY_IP = {{ my_ip|tojson }}, SSH_PORT = {{ ssh_port|tojson }};
     var TITLES = {'open-port': 'Open a port for an app', 'stop-attacker': 'Stop someone attacking me', 'let-office-in': 'Let my office or home in', 'locked-out': 'I locked myself out', 'docker-app': 'Add a Docker app', 'block-country': 'Block a country'};

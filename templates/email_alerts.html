@@ -84,7 +84,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     // Load SMTP config
     $.getJSON('/api/smtp-config', function(cfg) {

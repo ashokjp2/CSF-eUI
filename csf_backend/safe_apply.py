@@ -189,6 +189,11 @@ def _watch(token):
     _log(msg)
     _save({"rolled_back": {"at": int(time.time()), "message": msg, "success": bool(res.get("success") and restart.get("success", True))}})
     try:
+        from csf_backend import drift
+        drift.refresh_baseline()
+    except Exception:
+        pass
+    try:
         from csf_backend import notifications
         notifications.event("safe_apply", "Firewall change rolled back", msg)
     except Exception:

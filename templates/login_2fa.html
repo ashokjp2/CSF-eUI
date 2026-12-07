@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CSFv2 - Two-factor code</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.34.1/tabler-icons.min.css">
+    <link rel="stylesheet" href="/static/vendor/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/tabler-icons/3.34.1/tabler-icons.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/csfv2.css') }}">
 </head>
 <body class="login-page">
@@ -63,8 +63,8 @@
         </div>
     </div>
     {% if twofa.passkeys and not passkey_problem %}
-    <script src="{{ url_for('static', filename='js/passkeys.js') }}"></script>
-    <script>
+    <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/passkeys.js') }}"></script>
+    <script nonce="{{ csp_nonce }}">
     (function () {
         var csrf = {{ csrf_token|tojson }};
         var btn = document.getElementById('passkey-login-btn'), msg = document.getElementById('passkey-login-msg');

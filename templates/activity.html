@@ -22,7 +22,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var all = [], src = '';
     function esc(t) { return CSFv2.escapeHtml(t); }

@@ -28,7 +28,7 @@
             <div class="alert alert-info"><span class="ti ti-info-circle"></span> <strong>How it works:</strong> Only ports listed here can receive incoming connections. Click &times; to close a port, or type a number and click Add to open one. Common ports: 22=SSH, 80=HTTP, 443=HTTPS, 3000=Dokploy, 8750=CSFv2 UI, 51820=WireGuard.</div>
             <!-- Port Recommendations Panel -->
             <div class="panel panel-default" id="port-recommendations-panel">
-                <div class="panel-heading" style="cursor:pointer" onclick="togglePortRec()">
+                <div class="panel-heading" style="cursor:pointer" data-call="togglePortRec">
                     <h4 style="margin:0">
                         <span class="ti ti-bolt"></span> Port Recommendations
                         <small class="text-muted" style="font-weight:normal"> — which ports each detected service needs</small>
@@ -47,7 +47,7 @@
             </div>
 
             <div style="margin-bottom:15px">
-                <button class="btn btn-warning" id="btn-smart-defaults" onclick="loadSmartDefaults()">
+                <button class="btn btn-warning" id="btn-smart-defaults" data-call="loadSmartDefaults">
                     <span class="ti ti-refresh"></span> Reset Ports to Smart Defaults
                 </button>
                 <small class="text-muted" style="margin-left:8px">Scans your server for running services and suggests matching port settings</small>
@@ -98,7 +98,7 @@
                             <div id="cc-deny-tags" class="cc-tags">
                                 {% for cc in country.CC_DENY.split(',') if cc.strip() %}
                                 <span class="label label-danger cc-tag" style="font-size:13px; margin:2px; display:inline-block; padding:5px 10px">
-                                    <img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/{{ cc.strip()|lower }}.svg" style="height:12px;margin-right:4px" onerror="this.style.display='none'">
+                                    <img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/{{ cc.strip()|lower }}.svg" style="height:12px;margin-right:4px" class="hide-on-error">
                                     {{ cc.strip() }}
                                     <a href="#" class="remove-cc text-white" data-target="CC_DENY" data-cc="{{ cc.strip() }}" style="margin-left:5px">&times;</a>
                                 </span>
@@ -128,7 +128,7 @@
                             <div id="cc-allow-tags" class="cc-tags">
                                 {% for cc in country.CC_ALLOW.split(',') if cc.strip() %}
                                 <span class="label label-success cc-tag" style="font-size:13px; margin:2px; display:inline-block; padding:5px 10px">
-                                    <img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/{{ cc.strip()|lower }}.svg" style="height:12px;margin-right:4px" onerror="this.style.display='none'">
+                                    <img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/{{ cc.strip()|lower }}.svg" style="height:12px;margin-right:4px" class="hide-on-error">
                                     {{ cc.strip() }}
                                     <a href="#" class="remove-cc" data-target="CC_ALLOW" data-cc="{{ cc.strip() }}" style="margin-left:5px">&times;</a>
                                 </span>
@@ -829,7 +829,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 /* Rate-limit presets */
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
@@ -859,7 +859,7 @@ $(function() {
     loadPresets();
 });
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var knownPorts = {{ ports_json|safe }};
 
@@ -934,7 +934,7 @@ $(function() {
         var container = target === 'CC_DENY' ? '#cc-deny-tags' : '#cc-allow-tags';
         $(container).append(
             '<span class="label label-' + cls + ' cc-tag" style="font-size:13px;margin:2px;display:inline-block;padding:5px 10px">' +
-            '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + cc.toLowerCase() + '.svg" style="height:12px;margin-right:4px" onerror="this.style.display=\'none\'"> ' +
+            '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + cc.toLowerCase() + '.svg" style="height:12px;margin-right:4px" class="hide-on-error"> ' +
             cc + ' <a href="#" class="remove-cc" data-target="' + target + '" data-cc="' + cc + '" style="margin-left:5px">&times;</a></span>'
         );
         sel.val('');
@@ -1733,7 +1733,7 @@ function showSmartDefaultsModal(data) {
         + '</div>'
         + '<div class="modal-footer">'
         + '<button class="btn btn-default" data-dismiss="modal">Cancel</button>'
-        + '<button class="btn btn-warning" onclick="applySmartDefaults()"><span class="ti ti-check"></span> Apply These Defaults</button>'
+        + '<button class="btn btn-warning" data-call="applySmartDefaults"><span class="ti ti-check"></span> Apply These Defaults</button>'
         + '</div>'
         + '</div></div></div>';
 

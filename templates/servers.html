@@ -14,6 +14,15 @@
     </div>
 </div>
 
+<div class="panel panel-default" id="sync-panel">
+    <div class="panel-heading"><h4><i class="ti ti-arrows-diff"></i> Compare &amp; sync configuration</h4>
+        <button class="btn btn-default btn-xs pull-right" id="cmp-go"><i class="ti ti-refresh"></i> Compare with this server</button></div>
+    <div class="panel-body">
+        <p class="text-muted" style="font-size:13px;margin-bottom:8px">Shows where each server's ports, country blocks, flood limits and LFD settings, and its plain-IP csf.allow entries, differ from <strong>this</strong> server. Tick what to copy and push it. Settings are previewed first (dry run). Remote tokens need the <code>read</code> scope to compare, <code>config</code> to receive settings and <code>allow</code> to receive allow entries.</p>
+        <div id="cmp-out"><span class="text-muted" style="font-size:13px">Click <em>Compare with this server</em> to load.</span></div>
+    </div>
+</div>
+
 <div class="row">
     <div class="col-md-7">
         <div class="panel panel-default">
@@ -61,7 +70,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
     var servers = [];
@@ -132,6 +141,98 @@ $(function() {
     });
     load();
     setInterval(load, 30000);
+
+    /* ---- Compare & sync ---- */
+    var cmp = null;
+    function postJSON(url, body) {
+        return $.ajax({url: url, method: 'POST', contentType: 'application/json', data: JSON.stringify(body)});
+    }
+    function renderCompare() {
+        var ok = cmp.servers.filter(function(s) { return s.ok; });
+        var html = '';
+        cmp.servers.filter(function(s) { return !s.ok; }).forEach(function(s) {
+            html += '<div class="alert alert-warning" style="font-size:13px;padding:6px 10px"><strong>' + esc(s.name) + ':</strong> ' + esc(s.error) + '</div>';
+        });
+        if (!ok.length) { $('#cmp-out').html(html || '<span class="text-muted">No reachable servers.</span>'); return; }
+        html += '<div style="font-size:13px;margin-bottom:6px"><strong>Push to:</strong> ' + ok.map(function(s) {
+            return '<label style="font-weight:400;margin-right:12px"><input type="checkbox" class="cmp-target" value="' + esc(s.id) + '" checked> ' + esc(s.name) + '</label>';
+        }).join('') + '</div>';
+        if (cmp.rows.length) {
+            html += '<div class="table-responsive"><table class="table table-condensed no-toolbar" style="font-size:12px"><thead><tr><th style="width:24px"><input type="checkbox" id="cmp-all" checked></th><th>Setting</th><th>This server</th>' +
+                ok.map(function(s) { return '<th>' + esc(s.name) + '</th>'; }).join('') + '</tr></thead><tbody>';
+            cmp.rows.forEach(function(r) {
+                html += '<tr><td><input type="checkbox" class="cmp-key" value="' + esc(r.key) + '" checked></td><td><code>' + esc(r.key) + '</code></td><td style="word-break:break-all">' + esc(r.local) + '</td>' +
+                    ok.map(function(s) {
+                        var v = r.remote[s.id];
+                        var same = String(v == null ? '' : v) === String(r.local);
+                        return '<td style="word-break:break-all"' + (same ? ' class="text-muted"' : ' class="warning"') + '>' + (v == null ? '<em>not set</em>' : esc(v)) + '</td>';
+                    }).join('') + '</tr>';
+            });
+            html += '</tbody></table></div>' +
+                '<div style="display:flex;gap:8px;align-items:center;margin-bottom:14px">' +
+                '<button class="btn btn-default btn-sm" id="cmp-preview"><i class="ti ti-eye"></i> Preview settings push</button>' +
+                '<button class="btn btn-primary btn-sm" id="cmp-push"><i class="ti ti-send"></i> Push settings</button>' +
+                '<label style="font-weight:400;font-size:12px;margin:0"><input type="checkbox" id="cmp-restart" checked> restart csf + lfd on each server afterwards</label></div>' +
+                '<div id="cmp-push-out"></div>';
+        } else {
+            html += '<p class="text-success" style="font-size:13px"><i class="ti ti-circle-check"></i> Profile settings match on every reachable server.</p>';
+        }
+        html += '<h5 style="margin-top:14px">csf.allow (plain IPs and networks; this server has ' + cmp.local_allow_count + ')</h5><table class="table table-condensed no-toolbar" style="font-size:12px"><thead><tr><th>Server</th><th>Missing there</th><th>Only there</th></tr></thead><tbody>';
+        ok.forEach(function(s) {
+            if (s.allow_error) { html += '<tr><td>' + esc(s.name) + '</td><td colspan="2" class="text-muted">' + esc(s.allow_error) + '</td></tr>'; return; }
+            var miss = s.allow_missing || [], extra = s.allow_extra || [];
+            html += '<tr><td>' + esc(s.name) + '</td><td>' + (miss.length ? miss.slice(0, 12).map(function(e) { return '<code>' + esc(e) + '</code>'; }).join(' ') + (miss.length > 12 ? ' … +' + (miss.length - 12) : '') : '<span class="text-success">none</span>') + '</td>' +
+                '<td>' + (extra.length ? extra.slice(0, 8).map(function(e) { return '<code>' + esc(e) + '</code>'; }).join(' ') + (extra.length > 8 ? ' …' : '') : '<span class="text-muted">none</span>') + '</td></tr>';
+        });
+        html += '</tbody></table>';
+        if (ok.some(function(s) { return (s.allow_missing || []).length; })) {
+            html += '<button class="btn btn-primary btn-sm" id="cmp-allow"><i class="ti ti-circle-check"></i> Add missing allow entries to ticked servers</button> <div id="cmp-allow-out" style="margin-top:8px"></div>';
+        }
+        $('#cmp-out').html(html);
+    }
+    function targets() { return $('.cmp-target:checked').map(function() { return this.value; }).get(); }
+    function keys() { return $('.cmp-key:checked').map(function() { return this.value; }).get(); }
+    function pushSettings(dry) {
+        if (!targets().length || !keys().length) { CSFv2.toast('Tick at least one server and one setting', 'warning'); return; }
+        if (!dry && !confirm('Copy ' + keys().length + ' setting(s) from this server to ' + targets().length + ' server(s)?')) return;
+        $('#cmp-push-out').html('<span class="text-muted">Working…</span>');
+        postJSON('/api/servers/profile', {keys: keys(), servers: targets(), dry_run: dry, restart: $('#cmp-restart').is(':checked')})
+            .done(function(r) {
+                $('#cmp-push-out').html((r.results || []).map(function(x) {
+                    var ch = (x.changes || []).map(function(c) { return '<code>' + esc(c.key) + '</code>: ' + esc(c.old) + ' → ' + esc(c.new); }).join('<br>');
+                    return '<div style="font-size:12px;margin-bottom:6px"><strong>' + esc(x.name) + '</strong> ' +
+                        (x.ok ? (dry ? '<span class="text-info">would change:</span>' : '<span class="text-success">updated</span>') : '<span class="text-danger">' + esc(x.error || 'failed') + '</span>') +
+                        (ch ? '<br>' + ch : (x.ok ? ' <span class="text-muted">nothing to change</span>' : '')) + '</div>';
+                }).join(''));
+                if (!dry) setTimeout(function() { $('#cmp-go').click(); }, 1500);
+            }).fail(function(x) { $('#cmp-push-out').html('<span class="text-danger">' + esc((x.responseJSON && x.responseJSON.error) || 'Request failed') + '</span>'); });
+    }
+    $('#cmp-go').on('click', function() {
+        var b = $(this).prop('disabled', true);
+        $('#cmp-out').html('<span class="text-muted">Asking every server…</span>');
+        $.getJSON('/api/servers/compare').done(function(r) { cmp = r; renderCompare(); })
+            .fail(function() { $('#cmp-out').html('<span class="text-danger">Compare failed</span>'); })
+            .always(function() { b.prop('disabled', false); });
+    });
+    $('#cmp-out').on('change', '#cmp-all', function() { $('.cmp-key').prop('checked', this.checked); });
+    $('#cmp-out').on('click', '#cmp-preview', function() { pushSettings(true); });
+    $('#cmp-out').on('click', '#cmp-push', function() { pushSettings(false); });
+    $('#cmp-out').on('click', '#cmp-allow', function() {
+        var chosen = targets(), jobs = [];
+        cmp.servers.forEach(function(s) {
+            if (chosen.indexOf(s.id) >= 0 && (s.allow_missing || []).length) jobs.push(s);
+        });
+        if (!jobs.length) return;
+        var total = jobs.reduce(function(n, s) { return n + s.allow_missing.length; }, 0);
+        if (!confirm('Add ' + total + ' allow entr' + (total === 1 ? 'y' : 'ies') + ' across ' + jobs.length + ' server(s)?')) return;
+        $('#cmp-allow-out').html('<span class="text-muted">Working…</span>');
+        $.when.apply($, jobs.map(function(s) {
+            return postJSON('/api/servers/push-allow', {servers: [s.id], entries: s.allow_missing});
+        })).always(function() {
+            CSFv2.toast('Allow entries pushed', 'success');
+            setTimeout(function() { $('#cmp-go').click(); }, 800);
+        });
+    });
 });
 </script>
 {% endblock %}

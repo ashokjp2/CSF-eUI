@@ -48,7 +48,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function humanBytes(b) {
         var units = ['B','KB','MB','GB','TB'];

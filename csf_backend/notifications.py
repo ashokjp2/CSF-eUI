@@ -38,6 +38,8 @@ EVENTS = {
     "ui_login_failed":  "Failed UI sign-in attempt",
     "safe_apply":       "Safe-apply rolled back a change",
     "weekly_digest":    "Weekly digest (blocks, changes, open ports, certificate, updates)",
+    "shield_block":     "Shield auto-block (web probe or tripwire port)",
+    "config_drift":     "Firewall config file changed outside CSF-eUI",
 }
 DEFAULT_CONF = {
     "channels": {
@@ -429,7 +431,18 @@ def _watch_loop():
             _save_state(state)
             try:
                 from csf_backend import scheduled_rules, digest
-                scheduled_rules.tick()
+                from csf_backend import drift
+                if scheduled_rules.tick():
+                    drift.refresh_baseline(["csf.allow"])
+                try:
+                    from csf_backend import shield
+                    shield.tick()
+                except Exception as e:
+                    _log(f"shield error: {e}")
+                try:
+                    drift.check()
+                except Exception as e:
+                    _log(f"drift check error: {e}")
                 if digest.due(conf):
                     digest.send()
             except Exception as e:

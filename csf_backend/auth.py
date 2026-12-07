@@ -50,36 +50,143 @@ def init_auth():
     os.chmod(SESSION_DIR, 0o700)
 
 
-def create_session(username, fingerprint):
-    os.makedirs(SESSION_DIR, exist_ok=True)
-    _cleanup_expired(SESSION_DIR, 43200)
-    token = secrets.token_hex(32)
-    path = os.path.join(SESSION_DIR, token)
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+SESSION_LIFETIME = 43200
+SESSION_TOUCH_SECS = 60
+
+
+def _is_token(token):
+    return isinstance(token, str) and len(token) == 64 and all(c in "0123456789abcdef" for c in token)
+
+
+def session_public_id(token):
+    """Stable, non-secret handle for a session (the token itself never leaves the server)."""
+    return hashlib.sha256(("csfv2-session:" + token).encode()).hexdigest()[:20]
+
+
+def _write_session(path, state, create=False):
+    if create:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(state, f)
+        return
+    tmp = path + "." + secrets.token_hex(4) + ".tmp"
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump({"username": username, "fingerprint": fingerprint,
-                   "expires": time.time() + 43200}, f)
+        json.dump(state, f)
+    os.replace(tmp, path)
+
+
+def create_session(username, fingerprint, ip=None, user_agent=None):
+    os.makedirs(SESSION_DIR, exist_ok=True)
+    _cleanup_expired(SESSION_DIR, SESSION_LIFETIME)
+    token = secrets.token_hex(32)
+    now = time.time()
+    _write_session(os.path.join(SESSION_DIR, token), {
+        "username": username, "fingerprint": fingerprint, "expires": now + SESSION_LIFETIME,
+        "created": now, "last_seen": now, "ip": (ip or "")[:64], "last_ip": (ip or "")[:64],
+        "user_agent": (user_agent or "")[:300],
+    }, create=True)
     return token
 
 
-def valid_session(token, username, fingerprint):
-    if not isinstance(token, str) or len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
+def valid_session(token, username, fingerprint, ip=None):
+    if not _is_token(token):
         return False
+    path = os.path.join(SESSION_DIR, token)
     try:
-        with open(os.path.join(SESSION_DIR, token)) as f:
+        with open(path) as f:
             state = json.load(f)
-        return (state.get("username") == username and state.get("expires", 0) > time.time()
-                and hmac.compare_digest(state.get("fingerprint", ""), fingerprint))
+        ok = (state.get("username") == username and state.get("expires", 0) > time.time()
+              and hmac.compare_digest(state.get("fingerprint", ""), fingerprint))
     except (OSError, ValueError, TypeError):
         return False
+    if ok:
+        now = time.time()
+        if now - state.get("last_seen", 0) > SESSION_TOUCH_SECS or (ip and ip != state.get("last_ip")):
+            state["last_seen"] = now
+            if ip:
+                state["last_ip"] = ip[:64]
+            try:
+                _write_session(path, state)
+                os.utime(path, (now, state.get("created", now)))  # keep mtime = creation for expiry cleanup
+            except OSError:
+                pass
+    return ok
 
 
 def revoke_session(token):
-    if isinstance(token, str) and len(token) == 64 and all(c in "0123456789abcdef" for c in token):
+    if _is_token(token):
         try:
             os.unlink(os.path.join(SESSION_DIR, token))
         except FileNotFoundError:
             pass
+
+
+def _iter_sessions():
+    try:
+        entries = list(os.scandir(SESSION_DIR))
+    except FileNotFoundError:
+        return
+    now = time.time()
+    for entry in entries:
+        if not _is_token(entry.name) or not entry.is_file(follow_symlinks=False):
+            continue
+        try:
+            with open(entry.path) as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if state.get("expires", 0) > now:
+            yield entry.name, state
+
+
+def _describe_agent(ua):
+    ua = ua or ""
+    browser = next((name for key, name in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
+                                           ("Chrome/", "Chrome"), ("Safari/", "Safari"), ("curl/", "curl"))
+                    if key in ua), "Unknown browser")
+    system = next((name for key, name in (("Windows", "Windows"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+                                          ("Android", "Android"), ("Mac OS X", "macOS"), ("Linux", "Linux"))
+                   if key in ua), "")
+    return f"{browser} on {system}" if system else browser
+
+
+def list_sessions(username=None, current_token=None):
+    """Active sessions, newest activity first. username=None lists every user's (admin view)."""
+    rows = []
+    for token, st in _iter_sessions():
+        if username is not None and st.get("username") != username:
+            continue
+        rows.append({
+            "id": session_public_id(token), "username": st.get("username", ""),
+            "ip": st.get("ip", ""), "last_ip": st.get("last_ip") or st.get("ip", ""),
+            "device": _describe_agent(st.get("user_agent")), "user_agent": st.get("user_agent", ""),
+            "created": st.get("created"), "last_seen": st.get("last_seen"), "expires": st.get("expires"),
+            "current": bool(current_token) and hmac.compare_digest(token, current_token),
+        })
+    rows.sort(key=lambda r: r.get("last_seen") or 0, reverse=True)
+    return rows
+
+
+def revoke_session_by_id(public_id, username=None):
+    """Revoke one session by its public id; username limits it to that user's sessions."""
+    for token, st in _iter_sessions():
+        if hmac.compare_digest(session_public_id(token), str(public_id or "")):
+            if username is not None and st.get("username") != username:
+                return None
+            revoke_session(token)
+            return st.get("username")
+    return None
+
+
+def revoke_user_sessions(username, keep_token=None):
+    """Sign a user out everywhere (except keep_token). Returns how many sessions were ended."""
+    count = 0
+    for token, st in _iter_sessions():
+        if st.get("username") == username and not (keep_token and hmac.compare_digest(token, keep_token)):
+            revoke_session(token)
+            count += 1
+    return count
 
 
 def issue_challenge(challenge):

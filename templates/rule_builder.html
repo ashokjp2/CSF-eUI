@@ -208,7 +208,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 function esc(value) { return CSFv2.escapeHtml(value); }
 function updatePreview() {
     var type = $('#ruleType').val();
@@ -276,7 +276,7 @@ $('#geoLookupBtn').on('click', function() {
     if (!ip) { CSFv2.toast('Enter an IP', 'warning'); return; }
     $.getJSON('/api/geoip/' + ip, function(data) {
         var flag = data.country_code && data.country_code !== 'XX'
-            ? '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + data.country_code.toLowerCase() + '.svg" style="height:16px;margin-right:5px" alt="' + data.country_code + '">'
+            ? '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + data.country_code.toLowerCase() + '.svg" style="height:16px;margin-right:5px" alt="' + data.country_code + '">'
             : '';
         $('#lookupResult').html(
             '<div class="well">' +

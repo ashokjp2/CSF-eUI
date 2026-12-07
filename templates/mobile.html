@@ -29,7 +29,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var MY = {{ my_ip|tojson }};
     function out(msg, ok) { $('#mb-result').html('<div class="alert alert-' + (ok ? 'success' : 'danger') + '">' + $('<div>').text(msg).html() + '</div>'); }

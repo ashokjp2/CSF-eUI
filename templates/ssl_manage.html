@@ -273,7 +273,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function sslAction(url, data, btn, origHtml) {
         btn.prop('disabled', true).html('<span class="ti ti-hourglass"></span> Working...');

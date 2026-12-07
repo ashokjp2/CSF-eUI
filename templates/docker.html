@@ -248,7 +248,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
     function loadExposure() {

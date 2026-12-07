@@ -97,7 +97,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
     function loadSuggestions() {
@@ -123,7 +123,7 @@ $(function() {
     loadSuggestions();
 });
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function loadAnalytics(hours) {
         $.getJSON('/api/analytics', {hours: hours}, function(d) {
@@ -134,7 +134,7 @@ $(function() {
             // Top IPs table
             var html = '';
             d.top_ips.forEach(function(ip, i) {
-                var flag = ip.country ? '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + ip.country.toLowerCase() + '.svg" style="height:14px;margin-right:4px">' + ip.country : '-';
+                var flag = ip.country ? '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + ip.country.toLowerCase() + '.svg" style="height:14px;margin-right:4px">' + ip.country : '-';
                 html += '<tr>' +
                     '<td>' + (i + 1) + '</td>' +
                     '<td><code>' + ip.ip + '</code></td>' +
@@ -154,7 +154,7 @@ $(function() {
                 var pct = (c.count / maxC * 100).toFixed(0);
                 html += '<div style="margin-bottom:4px">' +
                     '<div style="display:flex; align-items:center">' +
-                    '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + c.code.toLowerCase() + '.svg" style="height:14px; width:20px; margin-right:6px">' +
+                    '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + c.code.toLowerCase() + '.svg" style="height:14px; width:20px; margin-right:6px">' +
                     '<span style="width:50px; font-size:12px">' + c.code + '</span>' +
                     '<div style="flex:1; background:#f5f5f5; height:18px; border-radius:3px; margin-right:6px">' +
                     '<div style="width:' + pct + '%; background:#f0ad4e; height:100%; border-radius:3px; min-width:2px"></div></div>' +

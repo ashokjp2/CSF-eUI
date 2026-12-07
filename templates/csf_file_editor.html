@@ -355,7 +355,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function(){
     var filetype = '{{ filetype }}';
     var isRedirect = filetype === 'redirect';

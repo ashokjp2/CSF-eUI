@@ -111,7 +111,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $('#genKeyBtn').on('click', function() {
     $.post('/wireguard/genkey', function(data) {
         if (data.error) {

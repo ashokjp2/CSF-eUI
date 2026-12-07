@@ -45,7 +45,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     var kind = 'allow';
     function esc(t) { return CSFv2.escapeHtml(t); }

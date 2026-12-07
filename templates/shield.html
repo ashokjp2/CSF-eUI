@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block page_title %}Shield{% endblock %}
+
+{% block content %}
+{% set conf = shield.conf %}
+{% set web = conf.webprobe %}
+{% set trip = conf.tripwire %}
+{% set dd = conf.docker_deny %}
+<p class="text-muted" style="margin-bottom:15px">Protection CSF can't provide on its own on a Docker/Coolify server. Blocks are kernel ipsets enforced for the host <em>and</em> for containers, saved in a managed block of <a href="/csfpost">csfpost.sh</a> so they survive firewall restarts. Your allow-listed IPs (csf.allow, csf.ignore, UI allow list), private networks and everyone signed in to this UI are never blocked.</p>
+
+{% if not shield.ipset %}
+<div class="alert alert-warning"><i class="ti ti-alert-triangle"></i> The <code>ipset</code> tool isn't installed yet. It installs automatically on the next update or restart of CSF-eUI. Until then web-probe blocking falls back to CSF temporary blocks, and tripwire ports are unavailable.</div>
+{% endif %}
+
+<!-- Web-probe shield -->
+<div class="panel panel-default" id="webprobe">
+    <div class="panel-heading"><h4><i class="ti ti-world-search"></i> Web-probe shield</h4>
+        <span class="panel-hint">{% if web.mode == 'block' %}<span class="label label-success">Blocking</span>{% elif web.mode == 'detect' %}<span class="label label-info">Detect only</span>{% else %}<span class="label label-default">Off</span>{% endif %}</span></div>
+    <div class="panel-body">
+        <p class="text-muted" style="font-size:13px">Reads your reverse proxy's access log (Traefik / coolify-proxy) and catches IPs probing for secrets and admin panels — <code>/.env</code>, <code>/.git/</code>, <code>wp-login.php</code> on a site that isn't WordPress, <code>phpmyadmin</code>, path traversal — or flooding 404s. This traffic goes through Docker, so CSF and LFD never see it. Paths like <code>wp-login.php</code> only count when the site answered 4xx, so a real WordPress or phpMyAdmin site isn't affected.</p>
+        <div class="row">
+            <div class="col-md-7">
+                <p style="margin-bottom:6px"><strong>Log source:</strong>
+                {% if shield.sources %}{% for s in shield.sources %}<code>{{ s }}</code> {% endfor %}
+                {% elif web.mode == 'off' %}<span class="text-muted">not checked while off</span>
+                {% else %}<span class="text-danger">no access log found</span>{% endif %}</p>
+                {% if web.mode != 'off' and not shield.sources %}
+                <div class="alert alert-info" style="font-size:13px">
+                    <strong>Turn on Traefik access logs.</strong> In Coolify open <em>Servers → your server → Proxy</em>, add these lines under <code>command:</code> in the proxy configuration, then restart the proxy:
+<pre style="margin:8px 0 4px">- '--accesslog=true'
+- '--accesslog.format=json'
+- '--accesslog.filepath=/traefik/access.log'</pre>
+                    Coolify maps <code>/traefik</code> to <code>/data/coolify/proxy</code>, which is checked automatically. Without <code>filepath</code> the log goes to the container output, which also works (slower).
+                </div>
+                {% endif %}
+                {% if shield.stats and shield.stats.lines %}
+                <p class="text-muted" style="font-size:13px">Since {{ shield.stats.since|ago }}: {{ "{:,}".format(shield.stats.lines) }} requests read, {{ "{:,}".format(shield.stats.probes) }} probe requests{% if shield.stats.cloudflare %}, {{ "{:,}".format(shield.stats.cloudflare) }} suspicious requests came through Cloudflare and were skipped (block those with Cloudflare WAF rules, because blocking a Cloudflare edge IP would cut off real visitors){% endif %}.</p>
+                {% endif %}
+            </div>
+            <div class="col-md-5">
+                <form id="web-form" class="form-horizontal" style="font-size:13px">
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Mode</label><div class="col-sm-7">
+                        <select class="form-control" name="mode">
+                            <option value="off" {{ 'selected' if web.mode == 'off' }}>Off</option>
+                            <option value="detect" {{ 'selected' if web.mode == 'detect' }}>Detect only (show what would be blocked)</option>
+                            <option value="block" {{ 'selected' if web.mode == 'block' }}>Block</option>
+                        </select></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Probe hits</label><div class="col-sm-7"><input type="number" class="form-control" name="probe_hits" min="1" max="100" value="{{ web.probe_hits }}" title="Probe requests within the window before blocking"></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">404 flood</label><div class="col-sm-7"><input type="number" class="form-control" name="notfound_hits" min="5" value="{{ web.notfound_hits }}" title="Plain 404 responses within the window before blocking"></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Window (s)</label><div class="col-sm-7"><input type="number" class="form-control" name="window" min="30" value="{{ web.window }}"></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Block for (s)</label><div class="col-sm-7"><input type="number" class="form-control" name="block_seconds" min="60" value="{{ web.block_seconds }}" title="Third block within 24 h uses the repeat duration"></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Repeat offenders (s)</label><div class="col-sm-7"><input type="number" class="form-control" name="repeat_block_seconds" min="60" value="{{ web.repeat_block_seconds }}"></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Ignore hosts</label><div class="col-sm-7"><input type="text" class="form-control" name="ignore_hosts" value="{{ web.ignore_hosts|join(', ') }}" placeholder="e.g. legacy.example.com, *.dev.example.com"></div></div>
+                    <div class="form-group form-group-sm"><label class="col-sm-5 control-label">Log file</label><div class="col-sm-7"><input type="text" class="form-control" name="log_path" value="{{ web.log_path }}" placeholder="auto-detect"></div></div>
+                    <div class="form-group form-group-sm"><div class="col-sm-offset-5 col-sm-7"><label style="font-weight:normal"><input type="checkbox" name="share_fleet" {{ 'checked' if web.share_fleet }}> Also block on my other servers</label></div></div>
+                    {% if is_admin %}<div class="form-group form-group-sm"><div class="col-sm-offset-5 col-sm-7"><button type="submit" class="btn btn-primary btn-sm"><i class="ti ti-device-floppy"></i> Save</button></div></div>{% endif %}
+                </form>
+            </div>
+        </div>
+        {% if shield.web_blocked %}
+        <h5>Blocked now ({{ shield.web_blocked|length }})</h5>
+        <table class="table table-condensed no-toolbar"><thead><tr><th>IP</th><th>Expires in</th><th></th></tr></thead><tbody>
+        {% for b in shield.web_blocked %}<tr><td><a href="/ip-lookup?ip={{ b.ip }}"><code>{{ b.ip }}</code></a></td><td>{{ (b.expires_in // 60) }} min</td><td>{% if is_admin %}<button class="btn btn-default btn-xs js-unblock" data-set="webprobe" data-ip="{{ b.ip }}"><i class="ti ti-lock-open"></i> Unblock</button>{% endif %}</td></tr>{% endfor %}
+        </tbody></table>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tripwire ports -->
+<div class="panel panel-default" id="tripwire">
+    <div class="panel-heading"><h4><i class="ti ti-alarm"></i> Tripwire ports</h4>
+        <span class="panel-hint">{% if trip.enabled %}<span class="label label-success">On</span>{% else %}<span class="label label-default">Off</span>{% endif %}</span></div>
+    <div class="panel-body">
+        <p class="text-muted" style="font-size:13px">Ports nobody legitimate uses on this server (Telnet, SMB, RDP, VNC …). A connection attempt to any of them puts the source in a kernel block list straight away, so a scanner gets blocked before it finds your real services. Handled entirely in the kernel, with no extra service running. Ports that are open in CSF, in use or published by a container are refused.</p>
+        <form id="trip-form" class="form-inline" style="margin-bottom:10px">
+            <label style="font-weight:normal;margin-right:12px"><input type="checkbox" name="enabled" {{ 'checked' if trip.enabled }}> Enabled</label>
+            <div class="form-group"><label>Ports</label> <input type="text" class="form-control input-sm" name="ports" value="{{ trip.ports|join(', ') }}" style="width:260px"></div>
+            <div class="form-group"><label>Block for (s)</label> <input type="number" class="form-control input-sm" name="block_seconds" min="60" value="{{ trip.block_seconds }}" style="width:110px"></div>
+            <label style="font-weight:normal;margin:0 12px"><input type="checkbox" name="share_fleet" {{ 'checked' if trip.share_fleet }}> Also block on my other servers</label>
+            {% if is_admin %}<button type="button" class="btn btn-default btn-sm js-check-ports"><i class="ti ti-checks"></i> Check ports</button>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="ti ti-device-floppy"></i> Save</button>{% endif %}
+        </form>
+        <div id="trip-check" style="font-size:13px"></div>
+        {% if shield.trip_blocked %}
+        <h5>Caught ({{ shield.trip_blocked|length }})</h5>
+        <table class="table table-condensed no-toolbar"><thead><tr><th>IP</th><th>Expires in</th><th></th></tr></thead><tbody>
+        {% for b in shield.trip_blocked[:200] %}<tr><td><a href="/ip-lookup?ip={{ b.ip }}"><code>{{ b.ip }}</code></a></td><td>{{ (b.expires_in // 60) }} min</td><td>{% if is_admin %}<button class="btn btn-default btn-xs js-unblock" data-set="tripwire" data-ip="{{ b.ip }}"><i class="ti ti-lock-open"></i> Unblock</button>{% endif %}</td></tr>{% endfor %}
+        </tbody></table>
+        {% elif trip.enabled %}<p class="text-muted" style="font-size:13px">Nothing caught yet. Most internet-facing servers catch their first scanner within minutes.</p>{% endif %}
+    </div>
+</div>
+
+<!-- Docker default-deny -->
+<div class="panel panel-default" id="docker-deny">
+    <div class="panel-heading"><h4><i class="ti ti-brand-docker"></i> Docker default-deny</h4>
+        <span class="panel-hint">{% if dd.enabled %}<span class="label label-success">On</span>{% else %}<span class="label label-default">Off</span>{% endif %}</span></div>
+    <div class="panel-body">
+        <p class="text-muted" style="font-size:13px">Docker publishes container ports around CSF, so <code>-p 5432:5432</code> is open to the whole internet even if CSF's TCP_IN doesn't list it. With default-deny on, a published port is only reachable from outside when it's listed in CSF's <strong>TCP_IN / UDP_IN</strong> (or below), including the ports of new Coolify apps. Containers can still reach each other, the host still reaches them, and their outbound traffic is unaffected. The rules follow TCP_IN automatically whenever the firewall restarts.</p>
+        {% if not docker.chain_ok %}<div class="alert alert-warning" style="font-size:13px">Docker's DOCKER-USER chain wasn't found, so this can't be turned on here (Docker not running, or using its nftables backend).</div>{% endif %}
+        {% if docker.rows %}
+        <table class="table table-condensed no-toolbar" style="max-width:720px">
+            <thead><tr><th>Container</th><th>Published port</th><th>With default-deny</th></tr></thead><tbody>
+            {% for r in docker.rows %}<tr><td>{{ r.container }}</td><td><code>{{ r.port }}/{{ r.proto }}</code></td>
+                <td>{% if r.open %}<span class="text-success"><i class="ti ti-circle-check"></i> stays open (in {{ 'TCP_IN' if r.proto == 'tcp' else 'UDP_IN' }} or the list below)</span>{% else %}<span class="text-danger"><i class="ti ti-lock"></i> closed to the internet</span>{% endif %}</td></tr>{% endfor %}
+            </tbody></table>
+        {% if docker.closing and not dd.enabled %}<p style="font-size:13px"><strong>{{ docker.closing }}</strong> published port{{ 's' if docker.closing != 1 }} would be closed. If any of them must stay public, add it to TCP_IN in <a href="/config">Configuration</a> or to the list below first.</p>{% endif %}
+        {% else %}<p class="text-muted" style="font-size:13px">No containers publish ports to the internet right now.</p>{% endif %}
+        <form id="dd-form" class="form-inline">
+            <label style="font-weight:normal;margin-right:12px"><input type="checkbox" name="enabled" {{ 'checked' if dd.enabled }} {{ 'disabled' if not docker.chain_ok and not dd.enabled }}> Enabled</label>
+            <div class="form-group"><label>Extra open ports</label> <input type="text" class="form-control input-sm" name="extra_ports" value="{{ dd.extra_ports|join(', ') }}" placeholder="e.g. 8000, 30000:30100" style="width:240px"></div>
+            {% if is_admin %}<button type="submit" class="btn btn-primary btn-sm"><i class="ti ti-device-floppy"></i> Save</button>{% endif %}
+        </form>
+    </div>
+</div>
+
+<!-- Recent activity -->
+<div class="panel panel-default" id="events">
+    <div class="panel-heading"><h4><i class="ti ti-list"></i> Recent detections</h4></div>
+    <div class="panel-body" style="padding:8px 16px 12px">
+        <table class="table table-condensed table-hover">
+            <thead><tr><th>When</th><th>Source</th><th>IP</th><th>Why</th><th>Paths</th><th>Action</th></tr></thead>
+            <tbody>
+            {% for e in shield.events %}
+            <tr>
+                <td style="white-space:nowrap">{{ e.ts|ago }}</td>
+                <td>{{ 'Web probe' if e.source == 'webprobe' else 'Tripwire' }}</td>
+                <td><a href="/ip-lookup?ip={{ e.ip }}"><code>{{ e.ip }}</code></a></td>
+                <td>{{ e.reason }}{% if e.host %}<br><small class="text-muted">{{ e.host }}</small>{% endif %}</td>
+                <td style="max-width:360px;word-break:break-all;font-size:12px">{% for p in e.paths %}<code>{{ p }}</code> {% endfor %}</td>
+                <td>{% if e.action == 'blocked' %}<span class="label label-danger">blocked {{ (e.seconds // 60) }} min</span>{% elif e.action == 'would block' %}<span class="label label-info">would block</span>{% else %}<span class="label label-default">{{ e.action }}</span>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-muted">No detections yet.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+$(function() {
+    function esc(t) { return CSFv2.escapeHtml(t); }
+    function save(section, values, btn) {
+        if (btn) btn.prop('disabled', true);
+        $.ajax({url: '/api/shield/save', method: 'POST', contentType: 'application/json',
+                data: JSON.stringify({section: section, values: values})})
+            .done(function(r) {
+                if (r.success) { CSFv2.toast(r.message || 'Saved', 'success'); setTimeout(function() { location.reload(); }, 700); }
+                else { CSFv2.toast(r.error || 'Failed', 'danger', 9000); if (btn) btn.prop('disabled', false); }
+            })
+            .fail(function(x) { CSFv2.toast((x.responseJSON && x.responseJSON.error) || 'Request failed', 'danger'); if (btn) btn.prop('disabled', false); });
+    }
+    function formValues(form) {
+        var v = {};
+        $(form).find('input, select').each(function() {
+            if (!this.name) return;
+            v[this.name] = this.type === 'checkbox' ? this.checked : $(this).val();
+        });
+        return v;
+    }
+    $('#web-form').on('submit', function(e) {
+        e.preventDefault();
+        save('webprobe', formValues(this), $(this).find('button[type=submit]'));
+    });
+    $('#trip-form').on('submit', function(e) {
+        e.preventDefault();
+        save('tripwire', formValues(this), $(this).find('button[type=submit]'));
+    });
+    $('#dd-form').on('submit', function(e) {
+        e.preventDefault();
+        var v = formValues(this);
+        if (v.enabled && !{{ 'true' if shield.conf.docker_deny.enabled else 'false' }} && {{ docker.closing|int }} > 0 &&
+            !confirm('{{ docker.closing|int }} published container port(s) will be closed to the internet. Continue?')) return;
+        save('docker_deny', v, $(this).find('button[type=submit]'));
+    });
+    $('.js-check-ports').on('click', function() {
+        $.ajax({url: '/api/shield/check-ports', method: 'POST', contentType: 'application/json',
+                data: JSON.stringify({ports: $('#trip-form [name=ports]').val()})})
+            .done(function(r) {
+                var bad = Object.keys(r.conflicts || {});
+                $('#trip-check').html(bad.length
+                    ? '<div class="alert alert-warning">Can\'t use: ' + bad.map(function(p) { return '<code>' + esc(p) + '</code> (' + esc(r.conflicts[p]) + ')'; }).join(', ') + '</div>'
+                    : '<div class="alert alert-success">All ' + (r.ports || []).length + ' ports are free to use as tripwires.</div>');
+            });
+    });
+    $('.js-unblock').on('click', function() {
+        var b = $(this);
+        $.ajax({url: '/api/shield/unblock', method: 'POST', contentType: 'application/json',
+                data: JSON.stringify({set: b.data('set'), ip: b.data('ip')})})
+            .done(function(r) {
+                if (r.success) { b.closest('tr').fadeOut(); CSFv2.toast('Unblocked ' + b.data('ip'), 'success'); }
+                else CSFv2.toast(r.error || 'Failed', 'danger');
+            });
+    });
+});
+</script>
+{% endblock %}

@@ -9,7 +9,7 @@ from csf_backend.auth import _auth_transaction
 
 TOKENS_PATH = "/etc/csfv2/tokens.json"
 SCOPES = {
-    "read":    "Read status, temp blocks and IP reports",
+    "read":    "Read status, temp blocks, IP reports, profile settings and csf.allow (for fleet compare)",
     "allow":   "Add IPs to csf.allow",
     "deny":    "Add IPs to csf.deny / temp blocks",
     "unblock": "Remove IPs from deny lists and temp blocks",

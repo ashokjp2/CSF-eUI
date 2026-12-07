@@ -9,11 +9,11 @@
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/csfv2-icon.svg', v=app_version) }}">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
     <meta name="theme-color" content="#4f7cff">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.34.1/tabler-icons.min.css">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/static/vendor/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/tabler-icons/3.34.1/tabler-icons.min.css">
+    <link rel="stylesheet" href="/static/vendor/fonts/fonts.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/csfv2.css') }}">
-    <script>
+    <script nonce="{{ csp_nonce }}">
         (function(){
             var t = localStorage.getItem('csfv2-theme');
             if (t === 'dark') document.documentElement.setAttribute('data-theme','dark');
@@ -73,6 +73,7 @@
                 ('/config', 'Configuration', 'settings', 'exact', ''),
                 ('/qconfig', 'Quick Config', 'adjustments', 'prefix', ''),
                 ('/temp', 'Temp Blocks', 'clock-pause', 'exact', 'nav-temp'),
+                ('/shield', 'Shield', 'shield-bolt', 'exact', ''),
                 ('/wizard', 'Setup Wizard', 'wand', 'exact', ''),
             ]),
             ('rules', 'Rules', [
@@ -92,6 +93,7 @@
                 ('/alerts', 'Alert History', 'bell', 'exact', ''),
                 ('/audit', 'Audit Log', 'book', 'exact', ''),
                 ('/activity', 'Activity', 'history', 'exact', ''),
+                ('/drift', 'Outside Changes', 'file-diff', 'exact', ''),
             ]),
             ('tools', 'Tools', [
                 ('/processes', 'Process Monitor', 'cpu', 'exact', ''),
@@ -255,6 +257,13 @@
             {% endfor %}
             {% endif %}
             {% endwith %}
+            {% if drift_pending and request.path != '/drift' %}
+            <div class="alert alert-warning" style="margin-bottom:10px">
+                <i class="ti ti-file-alert"></i> <strong>{{ drift_pending|map(attribute='name')|join(', ') }}</strong>
+                {{ 'was' if drift_pending|length == 1 else 'were' }} changed outside CSF-eUI ({{ drift_pending[0].detected|ago }}).
+                <a href="/drift" class="alert-link">Review the changes</a> to keep or undo them.
+            </div>
+            {% endif %}
             {% block content %}{% endblock %}
         </div>
     </div>
@@ -282,9 +291,9 @@
         </div>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.4.1/js/bootstrap.min.js"></script>
-    <script>
+    <script nonce="{{ csp_nonce }}" src="/static/vendor/jquery/3.7.1/jquery.min.js"></script>
+    <script nonce="{{ csp_nonce }}" src="/static/vendor/twitter-bootstrap/3.4.1/js/bootstrap.min.js"></script>
+    <script nonce="{{ csp_nonce }}">
         (function(){
             var csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
             $.ajaxSetup({
@@ -296,9 +305,9 @@
             });
         })();
     </script>
-    <script src="{{ url_for('static', filename='js/passkeys.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/csfv2.js') }}"></script>
-    <script>
+    <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/passkeys.js') }}"></script>
+    <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/csfv2.js') }}"></script>
+    <script nonce="{{ csp_nonce }}">
     var _toasts = [];
     var TOAST_MAX = 4;
     var TOAST_RIGHT = 20;

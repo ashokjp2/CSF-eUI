@@ -103,7 +103,7 @@
                 <td class="js-ts" data-ts="{{ p.created or 0 }}"></td>
                 <td>{% if p.last_used %}<span class="js-ts" data-ts="{{ p.last_used }}"></span>{% else %}<span class="text-muted">never</span>{% endif %}</td>
                 <td>
-                    <form method="POST" action="/settings" class="form-inline" style="display:inline" onsubmit="return confirm('Remove passkey {{ p.name|e }}?')">
+                    <form method="POST" action="/settings" class="form-inline" style="display:inline" data-confirm="Remove passkey {{ p.name }}?">
                         <input type="hidden" name="action" value="passkey_remove"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="id" value="{{ p.id }}">
                         <input type="password" class="form-control input-sm" name="current_password" placeholder="Current password" required autocomplete="current-password" style="width:160px">
                         <button class="btn btn-danger btn-xs"><i class="ti ti-trash"></i> Remove</button>
@@ -121,7 +121,7 @@
         {% if passkey_problem %}
         <div class="alert alert-warning" style="max-width:640px; font-size:13px"><span class="ti ti-alert-triangle"></span> {{ passkey_problem }}</div>
         {% else %}
-        <form id="passkey-add" class="form-inline" onsubmit="return false">
+        <form id="passkey-add" class="form-inline" data-no-submit>
             <input type="text" class="form-control" id="passkey-name" placeholder="Name, e.g. Work laptop" maxlength="60" style="width:220px">
             <button type="submit" class="btn btn-primary" id="passkey-add-btn"><span class="ti ti-fingerprint"></span> Add passkey</button>
             <span id="passkey-add-msg" class="text-danger" style="margin-left:8px; font-size:13px"></span>
@@ -174,6 +174,38 @@
         </form>
         {% endif %}
 
+        <hr>
+        <h4 id="sessions">Active sessions</h4>
+        <p class="text-muted" style="font-size:13px">Every browser that is signed in{% if is_admin %} (all users){% endif %}. End any session you don't recognise; changing your password also signs out every other device.</p>
+        <form method="POST" action="/settings" style="margin-bottom:10px" data-confirm="Sign out all your other sessions?">
+            <input type="hidden" name="action" value="session_revoke_others"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn btn-default btn-sm"><i class="ti ti-logout"></i> Sign out my other sessions</button>
+        </form>
+        <div class="table-responsive">
+        <table class="table table-condensed no-toolbar">
+            <thead><tr>{% if is_admin %}<th>User</th>{% endif %}<th>Device</th><th>IP address</th><th>Signed in</th><th>Last active</th><th style="width:110px"></th></tr></thead>
+            <tbody>
+            {% for s in sessions %}
+            <tr{% if s.current %} class="info"{% endif %}>
+                {% if is_admin %}<td><strong>{{ s.username }}</strong></td>{% endif %}
+                <td title="{{ s.user_agent }}"><i class="ti ti-device-desktop"></i> {{ s.device }}{% if s.current %} <span class="label label-primary">this browser</span>{% endif %}</td>
+                <td><code>{{ s.last_ip or '-' }}</code>{% if s.ip and s.ip != s.last_ip %} <span class="text-muted" style="font-size:12px">(signed in from {{ s.ip }})</span>{% endif %}</td>
+                <td>{{ s.created|ago }}</td>
+                <td>{{ s.last_seen|ago }}</td>
+                <td>{% if not s.current %}
+                    <form method="POST" action="/settings" style="display:inline" data-confirm="End this session for {{ s.username }}?">
+                        <input type="hidden" name="action" value="session_revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="session" value="{{ s.id }}">
+                        <button class="btn btn-danger btn-xs"><i class="ti ti-x"></i> End</button>
+                    </form>
+                {% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-muted">No sessions recorded yet. Sessions started before this update appear after their next sign-in.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+
         {% if is_admin %}
         <hr>
         <h4 id="users">Users</h4>
@@ -187,7 +219,7 @@
                 <td>
                     <form method="POST" action="/settings" class="form-inline" style="display:inline">
                         <input type="hidden" name="action" value="set_role"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="username" value="{{ u.username }}">
-                        <select name="role" class="form-control input-sm" onchange="this.form.submit()">
+                        <select name="role" class="form-control input-sm" data-autosubmit>
                             {% for r, desc in roles.items() %}<option value="{{ r }}" {{ 'selected' if u.role == r }}>{{ r }}</option>{% endfor %}
                         </select>
                     </form>
@@ -195,7 +227,7 @@
                 <td>{% if u.twofa %}on <span class="text-muted">({{ 'passkey' if u.passkeys else '' }}{{ ' + ' if u.passkeys and u.totp else '' }}{{ 'app' if u.totp else '' }})</span>{% else %}off{% endif %}</td>
                 <td>
                     {% if u.username != session.get('username') %}
-                    <form method="POST" action="/settings" style="display:inline" onsubmit="return confirm('Delete user {{ u.username }}?')">
+                    <form method="POST" action="/settings" style="display:inline" data-confirm="Delete user {{ u.username }}?">
                         <input type="hidden" name="action" value="delete_user"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="username" value="{{ u.username }}">
                         <button class="btn btn-danger btn-xs"><i class="ti ti-trash"></i> Delete</button>
                     </form>
@@ -233,7 +265,7 @@
                 <td>{{ t.scopes|join(', ') }}</td>
                 <td class="text-muted">{{ t.created|int|string if false else '' }}<span data-ts="{{ t.created }}" class="js-ts"></span></td>
                 <td class="text-muted"><span data-ts="{{ t.last_used or '' }}" class="js-ts">never</span></td>
-                <td><form method="POST" action="/settings" style="display:inline" onsubmit="return confirm('Revoke token {{ t.name }}?')"><input type="hidden" name="action" value="token_revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="token_id" value="{{ t.id }}"><button class="btn btn-danger btn-xs">Revoke</button></form></td>
+                <td><form method="POST" action="/settings" style="display:inline" data-confirm="Revoke token {{ t.name }}?"><input type="hidden" name="action" value="token_revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="token_id" value="{{ t.id }}"><button class="btn btn-danger btn-xs">Revoke</button></form></td>
             </tr>
             {% endfor %}
             </tbody>
@@ -267,10 +299,10 @@ curl -s -H "Authorization: Bearer csf_…" -H "Content-Type: application/json" \
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $('.js-ts').each(function() { var ts = parseInt($(this).data('ts'), 10); if (ts) $(this).text(new Date(ts * 1000).toLocaleString()); });
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     var csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     var form = document.getElementById('passkey-add');
@@ -301,8 +333,8 @@ $('.js-ts').each(function() { var ts = parseInt($(this).data('ts'), 10); if (ts)
 })();
 </script>
 {% if totp_setup_uri %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce }}" src="/static/vendor/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script nonce="{{ csp_nonce }}">
 new QRCode(document.getElementById('totp-qr'), { text: {{ totp_setup_uri|tojson }}, width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
 if (location.hash !== '#twofactor') location.hash = 'twofactor';
 </script>

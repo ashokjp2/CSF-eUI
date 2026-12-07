@@ -2,11 +2,11 @@
 {% block page_title %}Dashboard{% endblock %}
 
 {% block content %}
-{# Firewall / LFD controls shared by every banner state #}
+{# Firewall / LFD controls shared by every status state #}
 {% macro controls_menu(status) %}
 <div class="dropdown status-menu">
-    <button type="button" class="status-btn status-btn-icon dropdown-toggle" data-toggle="dropdown" title="Firewall and LFD controls" aria-label="Firewall and LFD controls">
-        <i class="ti ti-dots"></i>
+    <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" title="Firewall and LFD controls">
+        Firewall <i class="ti ti-chevron-down"></i>
     </button>
     <ul class="dropdown-menu dropdown-menu-right">
         <li class="dropdown-header">Firewall</li>
@@ -27,133 +27,149 @@
 </div>
 {% endmacro %}
 
-<!-- Status Banner -->
-{% if status.enabled %}
-    {% if status.testing %}
-    <div class="status-hero status-warning">
-        <i class="ti ti-shield-half status-icon"></i>
-        <div class="status-text">
-            <b>Firewall enabled &mdash; test mode</b>
-            <span>Blocks are suppressed. No IPs are blocked until TESTING = 0.</span>
-        </div>
-        <a href="/config?q=TESTING" class="status-btn">Set TESTING = 0</a>
-        {{ controls_menu(status) }}
+<div class="dash">
+
+<!-- Status line: plain when healthy, tinted box when something needs attention -->
+{% if status.enabled and not status.testing and status.lfd_running %}
+<div class="dash-status dash-status-ok">
+    <div class="dash-status-text">
+        <span class="dash-state"><span class="dash-dot"></span>Firewall running</span>
+        <span>LFD running</span>
+        <span>Testing mode off</span>
+        <span class="dash-muted">CSF v{{ status.version }}{% if system %} &middot; {{ system.hostname }} &middot; up {{ system.uptime.formatted }}{% endif %}</span>
     </div>
-    {% elif not status.lfd_running %}
-    <div class="status-hero status-danger">
-        <i class="ti ti-shield-x status-icon"></i>
-        <div class="status-text">
-            <b>Firewall active &mdash; LFD is down</b>
-            <span>CSF rules are loaded, but automatic blocking is disabled until LFD runs.</span>
-        </div>
-        <form method="POST" action="/action/lfdstart" class="status-form">
+    <div class="dash-status-actions">
+        <form method="POST" action="/action/restartq" class="dash-inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="status-btn status-btn-primary">Start LFD</button>
+            <button type="submit" class="btn btn-default"><i class="ti ti-refresh"></i> Reload rules</button>
         </form>
         {{ controls_menu(status) }}
     </div>
-    {% else %}
-    <div class="status-hero status-ok">
-        <i class="ti ti-shield-check status-icon"></i>
-        <div class="status-text">
-            <b>Firewall enabled and running</b>
-            <span>CSF rules active &middot; LFD monitoring{% if system %} &middot; {{ system.hostname }} &middot; up {{ system.uptime.formatted }}{% endif %}</span>
-        </div>
-        <form method="POST" action="/action/restartq" class="status-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="status-btn">Reload rules</button>
-        </form>
-        {{ controls_menu(status) }}
-    </div>
-    {% endif %}
+</div>
 {% else %}
-    <div class="status-hero status-danger">
-        <i class="ti ti-shield-off status-icon"></i>
-        <div class="status-text">
+{% if not status.enabled %}{% set lvl = 'danger' %}{% elif status.testing %}{% set lvl = 'warning' %}{% else %}{% set lvl = 'danger' %}{% endif %}
+<div class="dash-status dash-status-{{ lvl }}">
+    <i class="ti ti-{{ 'alert-triangle' if lvl == 'warning' else 'alert-octagon' }} dash-status-icon"></i>
+    <div class="dash-status-text">
+        {% if not status.enabled %}
             <b>Firewall disabled</b>
             <span>No firewall rules are active on this server.</span>
-        </div>
-        <form method="POST" action="/action/enable" class="status-form">
+        {% elif status.testing %}
+            <b>Test mode is on</b>
+            <span>Blocks are suppressed. No IPs are blocked until TESTING = 0.</span>
+        {% else %}
+            <b>LFD is not running</b>
+            <span>CSF rules are loaded, but automatic blocking is off until LFD runs.</span>
+        {% endif %}
+    </div>
+    <div class="dash-status-actions">
+        {% if not status.enabled %}
+        <form method="POST" action="/action/enable" class="dash-inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="status-btn status-btn-primary">Enable firewall</button>
+            <button type="submit" class="btn btn-primary">Enable firewall</button>
         </form>
+        {% elif status.testing %}
+        <a href="/config?q=TESTING" class="btn btn-primary">Set TESTING = 0</a>
+        {% else %}
+        <form method="POST" action="/action/lfdstart" class="dash-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-primary">Start LFD</button>
+        </form>
+        {% endif %}
         {{ controls_menu(status) }}
     </div>
+</div>
 {% endif %}
 
-<!-- System Stats -->
+<!-- Summary strip -->
 {% if system %}
-<div class="stat-row">
-    <div class="stat-card stat-clickable" data-metric="cpu" title="Click for details">
-        <div class="stat-head"><span>CPU</span><i class="ti ti-cpu"></i></div>
-        <div class="stat-value" id="stat-cpu">{{ system.cpu_usage }}%</div>
-        <svg class="spark" id="spark-cpu" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div class="stat-progress"><div class="stat-progress-bar {{ 'green' if system.cpu_usage < 60 else 'yellow' if system.cpu_usage < 85 else 'red' }}" id="prog-cpu" style="width:{{ system.cpu_usage }}%"></div></div>
+{% set root_disk = (system.disks | selectattr('mount', 'equalto', '/') | list | first) if system.disks else none %}
+{% if not root_disk and system.disks %}{% set root_disk = system.disks[0] %}{% endif %}
+<div class="dash-summary">
+    <div class="sum-cell stat-clickable" data-metric="blocked" title="Click for details">
+        <div class="sum-label">Blocked IPs</div>
+        <div class="sum-value" id="stat-blocked">{{ system.blocked_ips }} <small class="stat-delta" id="stat-blocked-delta"></small></div>
+        <div class="sum-sub" id="stat-blocked-sub">&nbsp;</div>
     </div>
-    <div class="stat-card stat-clickable" data-metric="memory" title="Click for details">
-        <div class="stat-head"><span>Memory</span><i class="ti ti-database"></i></div>
-        <div class="stat-value" id="stat-mem">{{ system.memory.percent }}%</div>
-        <svg class="spark" id="spark-mem" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div class="stat-progress"><div class="stat-progress-bar {{ 'green' if system.memory.percent < 60 else 'yellow' if system.memory.percent < 85 else 'red' }}" id="prog-mem" style="width:{{ system.memory.percent }}%"></div></div>
+    <div class="sum-cell stat-clickable" data-metric="connections" title="Click for details">
+        <div class="sum-label">Connections</div>
+        <div class="sum-value" id="stat-conn">{{ system.connections.established }}</div>
+        <div class="sum-sub">established &middot; {{ system.connections.tcp_total }} TCP total</div>
     </div>
-    <div class="stat-card stat-clickable" data-metric="connections" title="Click for details">
-        <div class="stat-head"><span>Connections</span><i class="ti ti-arrows-exchange"></i></div>
-        <div class="stat-value" id="stat-conn">{{ system.connections.established }}</div>
-        <svg class="spark" id="spark-conn" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div class="stat-progress"><div class="stat-progress-bar blue" id="prog-conn" style="width:{{ [ (system.connections.established / 5)|round|int, 100 ]|min }}%"></div></div>
+    <div class="sum-cell stat-clickable" data-metric="cpu" title="Click for details">
+        <div class="sum-label">CPU</div>
+        <div class="sum-value" id="stat-cpu">{{ system.cpu_usage }}%</div>
+        <div class="sum-sub">{{ system.cpu_cores }} core{{ 's' if system.cpu_cores != 1 }} &middot; load <span id="stat-load">{{ system.load['1min'] }}</span></div>
+        <div class="sum-meter"><i class="{{ 'green' if system.cpu_usage < 60 else 'yellow' if system.cpu_usage < 85 else 'red' }}" id="prog-cpu" style="width:{{ system.cpu_usage }}%"></i></div>
     </div>
-    <div class="stat-card stat-clickable" data-metric="blocked" title="Click for details">
-        <div class="stat-head"><span>Blocked IPs</span><i class="ti ti-ban"></i></div>
-        <div class="stat-value" id="stat-blocked">{{ system.blocked_ips }} <small class="stat-delta" id="stat-blocked-delta"></small></div>
-        <div class="stat-sub" id="stat-blocked-sub">&nbsp;</div>
-        <div class="stat-progress"><div class="stat-progress-bar red" id="prog-blocked" style="width:{{ [ (system.blocked_ips / 20)|round|int, 100 ]|min }}%"></div></div>
+    <div class="sum-cell stat-clickable" data-metric="memory" title="Click for details">
+        <div class="sum-label">Memory</div>
+        <div class="sum-value" id="stat-mem">{{ system.memory.percent }}%</div>
+        <div class="sum-sub" id="stat-mem-detail">{{ system.memory.used_mb }} / {{ system.memory.total_mb }} MB</div>
+        <div class="sum-meter"><i class="{{ 'green' if system.memory.percent < 60 else 'yellow' if system.memory.percent < 85 else 'red' }}" id="prog-mem" style="width:{{ system.memory.percent }}%"></i></div>
     </div>
+    {% if root_disk %}
+    <div class="sum-cell">
+        <div class="sum-label">Disk {{ root_disk.mount }}</div>
+        <div class="sum-value{{ ' sum-warn' if root_disk.percent >= 85 }}">{{ root_disk.percent }}%</div>
+        <div class="sum-sub">{{ root_disk.used }} of {{ root_disk.size }}</div>
+        <div class="sum-meter"><i class="{{ 'green' if root_disk.percent < 70 else 'yellow' if root_disk.percent < 90 else 'red' }}" style="width:{{ root_disk.percent }}%"></i></div>
+    </div>
+    {% endif %}
 </div>
 {% endif %}
 
 <!-- Onboarding checklist (filled by JS, hidden when complete or dismissed) -->
 <div id="checklist" style="display:none"></div>
 
-<!-- IP action: one box for allow / block / temp / ignore / unblock / lookup / search -->
+<!-- IP action: one form for allow / block / temp / ignore / unblock / lookup / search -->
 <div class="panel panel-default ipact" id="ipact">
-    <div class="panel-heading"><h4><i class="ti ti-bolt"></i> IP action</h4><span class="panel-hint">Pick an action, enter an IP or CIDR</span></div>
+    <div class="panel-heading"><h4>IP action</h4><span class="panel-hint">Allow, block or look up an address or CIDR range</span></div>
     <div class="panel-body">
         <form id="ipact-form" method="POST" action="/quick/allow" data-own-ip="{{ request.remote_addr }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="do" id="ipact-do" value="">
-            <div class="ipact-row">
-                <div class="ipact-input">
-                    <i class="ti ti-network"></i>
+            <div class="dash-ipf">
+                <div class="dash-fld dash-fld-ip">
+                    <label for="ipact-ip">IP or range</label>
                     <input type="text" class="form-control" name="ip" id="ipact-ip" placeholder="203.0.113.45 or 10.0.0.0/24" autocomplete="off" required>
                 </div>
-                <div class="seg" id="ipact-seg" role="tablist">
-                    <button type="button" class="seg-item active" data-act="allow">Allow</button>
-                    <button type="button" class="seg-item" data-act="deny">Block</button>
-                    <button type="button" class="seg-item" data-act="tempblock">Temp block</button>
-                    <button type="button" class="seg-item" data-act="tempallow">Temp allow</button>
-                    <button type="button" class="seg-item" data-act="ignore">Ignore</button>
-                    <button type="button" class="seg-item" data-act="unblock">Unblock</button>
-                    <button type="button" class="seg-item" data-act="lookup">Lookup</button>
-                    <button type="button" class="seg-item" data-act="search">Search</button>
+                <div class="dash-fld">
+                    <label for="ipact-act">Action</label>
+                    <select class="form-control" id="ipact-act">
+                        <option value="allow">Allow</option>
+                        <option value="deny">Block</option>
+                        <option value="tempblock">Temporary block</option>
+                        <option value="tempallow">Temporary allow</option>
+                        <option value="ignore">Ignore (LFD)</option>
+                        <option value="unblock">Unblock</option>
+                        <option value="lookup">Look up</option>
+                        <option value="search">Search rules</option>
+                    </select>
+                </div>
+                <div class="dash-fld dash-fld-temp" id="ipact-temp" style="display:none">
+                    <label>For</label>
+                    <div class="dash-temp">
+                        <input type="number" class="form-control" name="timeout" value="1" min="1" aria-label="Timeout">
+                        <select class="form-control" name="dur" aria-label="Duration unit">
+                            <option value="seconds">Sec</option>
+                            <option value="minutes">Min</option>
+                            <option value="hours" selected>Hours</option>
+                            <option value="days">Days</option>
+                        </select>
+                        <input type="text" class="form-control" name="ports" placeholder="Ports (* = all)" aria-label="Ports">
+                    </div>
+                </div>
+                <div class="dash-fld dash-fld-comment" id="ipact-comment-wrap">
+                    <label for="ipact-comment">Comment <span class="dash-muted">optional</span></label>
+                    <input type="text" class="form-control" name="comment" id="ipact-comment" placeholder="Why, shown in the list">
                 </div>
                 <button type="submit" class="btn btn-primary ipact-go" id="ipact-go">Allow IP</button>
-                <button type="button" class="btn btn-default" id="ipact-ssh" title="Temporarily allow SSH from your current address"><i class="ti ti-key"></i> SSH to me (1h)</button>
+                <button type="button" class="btn btn-default dash-push" id="ipact-ssh" title="Temporarily allow SSH from your current address"><i class="ti ti-key"></i> Allow SSH from my IP (1h)</button>
             </div>
             <div class="impact-note" id="ipact-impact" style="display:none"></div>
-            <div class="ipact-extra" id="ipact-temp" style="display:none">
-                <input type="number" class="form-control input-sm" name="timeout" value="1" min="1" aria-label="Timeout">
-                <select class="form-control input-sm" name="dur" aria-label="Duration unit">
-                    <option value="seconds">Sec</option>
-                    <option value="minutes">Min</option>
-                    <option value="hours" selected>Hours</option>
-                    <option value="days">Days</option>
-                </select>
-                <input type="text" class="form-control input-sm" name="ports" placeholder="Ports (* = all)" aria-label="Ports">
-            </div>
-            <div class="ipact-extra" id="ipact-comment-wrap">
-                <input type="text" class="form-control input-sm" name="comment" id="ipact-comment" placeholder="Comment (optional)" aria-label="Comment">
-            </div>
             <div class="ipact-note" id="ipact-note"></div>
+            {% if request.remote_addr %}<div class="dash-helper">You are connected from <span class="mono">{{ request.remote_addr }}</span>.</div>{% endif %}
         </form>
     </div>
 </div>
@@ -161,133 +177,86 @@
 <!-- Recent blocks + 24h chart -->
 <div class="dash-split">
     <div class="panel panel-default">
-        <div class="panel-heading"><h4>Recent blocks</h4><a href="/lfd-blocks" class="panel-link">View all</a></div>
-        <div class="panel-body" style="padding:4px 16px 8px">
-            <table class="table recent-blocks"><tbody id="recentBlocks">
-                <tr><td class="text-muted">Loading&hellip;</td></tr>
-            </tbody></table>
-        </div>
+        <div class="panel-heading"><h4>Recent blocks</h4><span class="panel-hint">from LFD</span><a href="/lfd-blocks" class="panel-link">View all</a></div>
+        <table class="table dash-table recent-blocks">
+            <thead><tr><th>Time</th><th>IP address</th><th>Country</th><th>Reason</th><th>Type</th><th></th></tr></thead>
+            <tbody id="recentBlocks">
+                <tr><td colspan="6" class="text-muted">Loading&hellip;</td></tr>
+            </tbody>
+        </table>
     </div>
     <div class="panel panel-default">
-        <div class="panel-heading"><h4>Blocks (24h)</h4><span class="panel-hint" id="chart-peak"></span></div>
-        <div class="panel-body" style="padding:4px 16px 10px">
+        <div class="panel-heading"><h4>Blocks per hour</h4><span class="panel-hint">last 24h</span></div>
+        <div class="panel-body">
             <div class="hour-chart" id="hourChart"><span class="text-muted" style="font-size:12px">Loading&hellip;</span></div>
             <div class="hour-axis"><span>24h ago</span><span>12h ago</span><span>now</span></div>
+            <div class="dash-kv" id="chart-peak"></div>
         </div>
     </div>
 </div>
 
-<!-- Disk Usage (compact) -->
-{% if system and system.disks %}
+<!-- Disk usage: only when there is more than one filesystem (the root disk is in the summary) -->
+{% if system and system.disks and system.disks | length > 1 %}
 <div class="panel panel-default">
-    <div class="panel-heading"><h4><i class="ti ti-server"></i> Disk Usage</h4></div>
-    <div class="panel-body" style="padding:10px 15px">
+    <div class="panel-heading"><h4>Disk usage</h4></div>
+    <table class="table dash-table">
+        <thead><tr><th>Mount</th><th>Filesystem</th><th>Used</th><th>Size</th><th style="width:40%">Usage</th></tr></thead>
+        <tbody>
         {% for disk in system.disks %}
-        <div style="margin-bottom:8px">
-            <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:3px">
-                <span><strong>{{ disk.mount }}</strong> <span class="text-muted">({{ disk.filesystem }})</span></span>
-                <span>{{ disk.used }} / {{ disk.size }} ({{ disk.percent }}%)</span>
-            </div>
-            <div class="stat-progress">
-                <div class="stat-progress-bar {{ 'green' if disk.percent < 70 else 'yellow' if disk.percent < 90 else 'red' }}"
-                     style="width:{{ disk.percent }}%"></div>
-            </div>
-        </div>
+            <tr>
+                <td class="mono">{{ disk.mount }}</td>
+                <td class="text-muted">{{ disk.filesystem }}</td>
+                <td>{{ disk.used }}</td>
+                <td>{{ disk.size }}</td>
+                <td><div class="dash-disk"><div class="sum-meter"><i class="{{ 'green' if disk.percent < 70 else 'yellow' if disk.percent < 90 else 'red' }}" style="width:{{ disk.percent }}%"></i></div><span>{{ disk.percent }}%</span></div></td>
+            </tr>
         {% endfor %}
-    </div>
+        </tbody>
+    </table>
 </div>
 {% endif %}
 
-<!-- Server Information -->
-<div class="panel panel-default">
-    <div class="panel-heading"><h4><i class="ti ti-info-circle"></i> Server Information</h4></div>
-    <div class="panel-body">
-        <div class="row">
-            <div class="col-md-3" style="margin-bottom:8px">
-                <form method="POST" action="/action/csftest">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button type="submit" class="btn btn-default btn-block">
-                        <i class="ti ti-checkup-list"></i> Check Server Security
-                    </button>
-                </form>
-            </div>
-            <div class="col-md-3" style="margin-bottom:8px">
-                <a href="/status" class="btn btn-default btn-block">
-                    <i class="ti ti-list"></i> Firewall Information
-                </a>
-            </div>
-            <div class="col-md-3" style="margin-bottom:8px">
-                <a href="/ports" class="btn btn-default btn-block">
-                    <i class="ti ti-plug-connected"></i> View Listening Ports
-                </a>
-            </div>
-            <div class="col-md-3" style="margin-bottom:8px">
-                <a href="/health" class="btn btn-default btn-block">
-                    <i class="ti ti-heart-rate-monitor"></i> Security Health Score
-                </a>
-            </div>
+<!-- Server information / LFD files / other settings -->
+<div class="dash-cols3">
+    <div class="panel panel-default">
+        <div class="panel-heading"><h4>Server information</h4></div>
+        <div class="dash-links">
+            <form method="POST" action="/action/csftest">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="dash-link">Check server security<span class="dash-link-d">full audit</span></button>
+            </form>
+            <a href="/status" class="dash-link">Firewall information<span class="dash-link-d">rules and chains</span></a>
+            <a href="/ports" class="dash-link">Listening ports<span class="dash-link-d">open services</span></a>
+            <a href="/health" class="dash-link">Security health score<span class="dash-link-d">checks and fixes</span></a>
         </div>
     </div>
-</div>
-
-<!-- LFD Configuration Files -->
-<div class="panel panel-default">
-    <div class="panel-heading"><h4><i class="ti ti-files"></i> LFD Configuration Files</h4></div>
-    <div class="panel-body">
-        <div class="row">
-            {% set lfd_files = [
-                ('ignore', 'csf.ignore', 'eye-off'),
-                ('dirwatch', 'csf.dirwatch', 'folder-search'),
-                ('dyndns', 'csf.dyndns', 'world'),
-                ('blocklists', 'csf.blocklists', 'shield-x'),
-                ('syslogusers', 'csf.syslogusers', 'user'),
-                ('logfiles', 'csf.logfiles', 'file-text'),
+    <div class="panel panel-default">
+        <div class="panel-heading"><h4>LFD configuration files</h4></div>
+        <div class="dash-links">
+            {% for key, name, desc in [
+                ('ignore', 'csf.ignore', 'never block'),
+                ('dirwatch', 'csf.dirwatch', 'watched folders'),
+                ('dyndns', 'csf.dyndns', 'dynamic DNS'),
+                ('blocklists', 'csf.blocklists', 'feeds'),
+                ('syslogusers', 'csf.syslogusers', 'syslog users'),
+                ('logfiles', 'csf.logfiles', 'scanned logs'),
             ] %}
-            {% for key, name, icon in lfd_files %}
-            <div class="col-md-3 col-sm-4" style="margin-bottom:8px">
-                <a href="/lfd/{{ key }}" class="btn btn-default btn-block">
-                    <i class="ti ti-{{ icon }}"></i> {{ name }}
-                </a>
-            </div>
+            <a href="/lfd/{{ key }}" class="dash-link"><span class="mono">{{ name }}</span><span class="dash-link-d">{{ desc }}</span></a>
             {% endfor %}
-            <div class="col-md-3 col-sm-4" style="margin-bottom:8px">
-                <a href="/templates" class="btn btn-default btn-block">
-                    <i class="ti ti-mail"></i> Email Alert Templates
-                </a>
-            </div>
+            <a href="/templates" class="dash-link">Email alert templates<span class="dash-link-d">alerts</span></a>
         </div>
     </div>
-</div>
-
-<!-- Other Settings -->
-<div class="panel panel-default">
-    <div class="panel-heading"><h4><i class="ti ti-dots-circle-horizontal"></i> Other Settings</h4></div>
-    <div class="panel-body">
-        <div class="row">
+    <div class="panel panel-default">
+        <div class="panel-heading"><h4>Other settings</h4></div>
+        <div class="dash-links">
             {% if conf.get('CF_ENABLE', '0') == '1' %}
-            <div class="col-md-3 col-sm-4" style="margin-bottom:8px">
-                <a href="/files/cloudflare" class="btn btn-default btn-block">
-                    <i class="ti ti-cloud"></i> CloudFlare
-                </a>
-            </div>
+            <a href="/files/cloudflare" class="dash-link">CloudFlare<span class="dash-link-d mono">csf.cloudflare</span></a>
             {% endif %}
             {% if conf.get('SMTPAUTH_RESTRICT', '0') != '0' %}
-            <div class="col-md-3 col-sm-4" style="margin-bottom:8px">
-                <a href="/files/smtpauth" class="btn btn-default btn-block">
-                    <i class="ti ti-mail"></i> SMTP AUTH Restrict
-                </a>
-            </div>
+            <a href="/files/smtpauth" class="dash-link">SMTP AUTH restrict<span class="dash-link-d mono">csf.smtpauth</span></a>
             {% endif %}
-            <div class="col-md-3 col-sm-4" style="margin-bottom:8px">
-                <a href="/files/redirect" class="btn btn-default btn-block">
-                    <i class="ti ti-arrows-shuffle"></i> Port/IP Redirect
-                </a>
-            </div>
-            <div class="col-md-3 col-sm-4" style="margin-bottom:8px">
-                <a href="/files/resellers" class="btn btn-default btn-block">
-                    <i class="ti ti-users"></i> Reseller Config
-                </a>
-            </div>
+            <a href="/files/redirect" class="dash-link">Port / IP redirect<span class="dash-link-d mono">csf.redirect</span></a>
+            <a href="/files/resellers" class="dash-link">Reseller config<span class="dash-link-d mono">csf.resellers</span></a>
         </div>
     </div>
 </div>
@@ -295,45 +264,29 @@
 {% if has_cluster %}
 <!-- Cluster Controls -->
 <div class="panel panel-default">
-    <div class="panel-heading"><h4><i class="ti ti-topology-star"></i> LFD Cluster</h4></div>
+    <div class="panel-heading"><h4>LFD cluster</h4></div>
     <div class="panel-body">
-        <div class="row">
-            <div class="col-md-3">
-                <form method="POST" action="/cluster/ping">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button type="submit" class="btn btn-default btn-block" style="margin-bottom:8px">
-                        <i class="ti ti-radar-2"></i> Cluster Ping
-                    </button>
-                </form>
-            </div>
-            <div class="col-md-3">
-                <form method="POST" action="/cluster/restart">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button type="submit" class="btn btn-warning btn-block" style="margin-bottom:8px">
-                        <i class="ti ti-refresh"></i> Cluster Restart
-                    </button>
-                </form>
-            </div>
-            <div class="col-md-3">
-                <form method="POST" action="/cluster/allow" data-ajax="true" data-success-msg="Cluster allow sent">
-                    <div class="input-group">
-                        <input type="text" class="form-control input-sm" name="ip" placeholder="IP to allow" required>
-                        <span class="input-group-btn">
-                            <button class="btn btn-sm btn-success" type="submit">Cluster Allow</button>
-                        </span>
-                    </div>
-                </form>
-            </div>
-            <div class="col-md-3">
-                <form method="POST" action="/cluster/deny" data-ajax="true" data-success-msg="Cluster deny sent">
-                    <div class="input-group">
-                        <input type="text" class="form-control input-sm" name="ip" placeholder="IP to deny" required>
-                        <span class="input-group-btn">
-                            <button class="btn btn-sm btn-danger" type="submit">Cluster Deny</button>
-                        </span>
-                    </div>
-                </form>
-            </div>
+        <div class="dash-cluster">
+            <form method="POST" action="/cluster/ping" class="dash-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-default"><i class="ti ti-radar-2"></i> Cluster ping</button>
+            </form>
+            <form method="POST" action="/cluster/restart" class="dash-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-default"><i class="ti ti-refresh"></i> Cluster restart</button>
+            </form>
+            <form method="POST" action="/cluster/allow" data-ajax="true" data-success-msg="Cluster allow sent" class="dash-inline">
+                <div class="input-group">
+                    <input type="text" class="form-control" name="ip" placeholder="IP to allow" required>
+                    <span class="input-group-btn"><button class="btn btn-default" type="submit">Cluster allow</button></span>
+                </div>
+            </form>
+            <form method="POST" action="/cluster/deny" data-ajax="true" data-success-msg="Cluster deny sent" class="dash-inline">
+                <div class="input-group">
+                    <input type="text" class="form-control" name="ip" placeholder="IP to deny" required>
+                    <span class="input-group-btn"><button class="btn btn-danger" type="submit">Cluster deny</button></span>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -342,22 +295,21 @@
 <!-- LFD Event Feed -->
 <div class="panel panel-default">
     <div class="panel-heading">
-        <h4><i class="ti ti-bell"></i> Recent Firewall Events</h4>
+        <h4>Recent firewall events</h4>
+        <a href="/activity" class="panel-link">Activity</a>
         <button class="btn btn-xs btn-default" id="refreshEvents" title="Refresh" aria-label="Refresh events"><i class="ti ti-refresh"></i></button>
     </div>
-    <div class="panel-body" style="padding:0">
-        <div id="eventFeed" style="max-height:300px; overflow-y:auto">
-            <div class="text-center text-muted" style="padding:20px">Loading events...</div>
-        </div>
+    <div id="eventFeed" class="dash-feed">
+        <div class="text-center text-muted" style="padding:20px">Loading events...</div>
     </div>
 </div>
 
-<div class="well well-sm text-center">
-    csf: v{{ status.version }}
-    {% if system %}
-     | {{ system.hostname }} | Kernel: {{ system.kernel }}
-    {% endif %}
+<div class="dash-foot">
+    <span>csf v{{ status.version }}</span>
+    {% if system %}<span>{{ system.hostname }}</span><span>Kernel {{ system.kernel }}</span>{% endif %}
 </div>
+
+</div>{# /.dash #}
 
 <!-- Stat Detail Modal -->
 <div class="modal fade" id="statDetailModal" tabindex="-1">
@@ -387,18 +339,18 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     function esc(t) { return CSFv2.escapeHtml(t); }
 
     /* ---------- IP action box ---------- */
     var ACTS = {
-        allow:     {label: 'Allow IP',    url: '/quick/allow',   ajax: true,  comment: true,  msg: 'IP allowed',   cls: 'btn-success'},
+        allow:     {label: 'Allow IP',    url: '/quick/allow',   ajax: true,  comment: true,  msg: 'IP allowed',   cls: 'btn-primary'},
         deny:      {label: 'Block IP',    url: '/quick/deny',    ajax: true,  comment: true,  msg: 'IP blocked',   cls: 'btn-danger', warn: true},
         tempblock: {label: 'Temp block',  url: '/temp/add',      ajax: false, comment: true,  temp: true, doVal: 'block', cls: 'btn-danger', warn: true},
-        tempallow: {label: 'Temp allow',  url: '/temp/add',      ajax: false, comment: true,  temp: true, doVal: 'allow', cls: 'btn-success'},
-        ignore:    {label: 'Ignore IP',   url: '/quick/ignore',  ajax: true,  comment: false, msg: 'IP added to ignore list', cls: 'btn-info'},
-        unblock:   {label: 'Unblock IP',  url: '/quick/unblock', ajax: true,  comment: false, msg: 'IP unblocked', cls: 'btn-warning'},
+        tempallow: {label: 'Temp allow',  url: '/temp/add',      ajax: false, comment: true,  temp: true, doVal: 'allow', cls: 'btn-primary'},
+        ignore:    {label: 'Ignore IP',   url: '/quick/ignore',  ajax: true,  comment: false, msg: 'IP added to ignore list', cls: 'btn-primary'},
+        unblock:   {label: 'Unblock IP',  url: '/quick/unblock', ajax: true,  comment: false, msg: 'IP unblocked', cls: 'btn-primary'},
         lookup:    {label: 'Look up',     url: '/ip-lookup',     ajax: false, comment: false, get: true, cls: 'btn-primary'},
         search:    {label: 'Search',      url: '/quick/search',  ajax: false, comment: false, cls: 'btn-primary'}
     };
@@ -416,7 +368,7 @@ $(function() {
     function setAct(act) {
         current = act;
         var a = ACTS[act];
-        $('#ipact-seg .seg-item').removeClass('active').filter('[data-act="' + act + '"]').addClass('active');
+        $('#ipact-act').val(act);
         go.text(a.label).attr('class', 'btn ipact-go ' + a.cls);
         $('#ipact-temp').toggle(!!a.temp);
         $('#ipact-comment-wrap').toggle(!!a.comment);
@@ -436,7 +388,7 @@ $(function() {
             note.text('').attr('class', 'ipact-note');
         }
     }
-    $('#ipact-seg').on('click', '.seg-item', function() { setAct($(this).data('act')); ipInput.focus(); });
+    $('#ipact-act').on('change', function() { setAct($(this).val()); });
     ipInput.on('input', checkInput);
     /* Impact preview for blocks (what a network block would cover / clash with) */
     var impactTimer = null;
@@ -520,7 +472,7 @@ $(function() {
 
                 var allEntries = data.permanent.concat(data.temporary);
                 allEntries.forEach(function(e) {
-                    var flag = e.country ? '<img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/7.2.3/flags/4x3/' + e.country.toLowerCase() + '.svg" style="height:14px; margin-right:4px" alt="' + e.country + '">' + e.country : '-';
+                    var flag = e.country ? '<img src="/static/vendor/flag-icon-css/7.2.3/flags/4x3/' + e.country.toLowerCase() + '.svg" style="height:14px; margin-right:4px" alt="' + e.country + '">' + e.country : '-';
                     var typeBadge = e.type === 'permanent'
                         ? '<span class="label label-danger">Permanent</span>'
                         : '<span class="label label-warning">Temporary</span>';
@@ -618,7 +570,7 @@ $(function() {
         $.getJSON('/api/lfd-blocks', function(entries) {
             var blocks = (entries || []).filter(function(e) { return e.type === 'block' && e.ip; }).slice(0, 6);
             if (!blocks.length) {
-                $('#recentBlocks').html('<tr><td class="text-muted">No LFD blocks in the current log</td></tr>');
+                $('#recentBlocks').html('<tr><td colspan="6" class="text-muted">No LFD blocks in the current log</td></tr>');
                 return;
             }
             var html = '';
@@ -626,11 +578,14 @@ $(function() {
                 var raw = e.detail || '';
                 var temp = /temporar|for \d+ secs/i.test(raw);
                 var cc = (raw.match(/\(([A-Z]{2})\//) || [])[1];
+                var hm = (String(e.time || '').match(/(\d{1,2}:\d{2})(?::\d{2})?/) || [])[1] || '';
                 var reason = (e.reason ? e.reason + ' · ' : '') + raw.replace(/\([A-Z]{2}\/[^)]*\)/, '').replace(/\s+-\s*$/, '').replace(/\s+/g, ' ').trim();
                 html += '<tr>' +
+                    '<td class="text-muted" title="' + esc(e.time || '') + '">' + esc(hm) + '</td>' +
                     '<td class="mono"><a href="/ip/' + encodeURIComponent(e.ip) + '" title="Why is this IP blocked?">' + esc(e.ip) + '</a></td>' +
-                    '<td class="text-muted rb-reason" title="' + esc(e.time + ' ' + raw) + '">' + (cc ? esc(cc) + ' &middot; ' : '') + '<span data-explain="' + esc(e.reason || raw) + '">' + esc(reason.substring(0, 90)) + '</span></td>' +
-                    '<td class="text-right"><span class="pill ' + (temp ? 'pill-warning' : 'pill-danger') + '" title="' + esc(e.time) + '">' + (temp ? 'Temp' : 'Blocked') + '</span></td>' +
+                    '<td class="mono text-muted">' + (cc ? esc(cc) : '&ndash;') + '</td>' +
+                    '<td class="rb-reason" title="' + esc(raw) + '"><span data-explain="' + esc(e.reason || raw) + '">' + esc(reason.substring(0, 90)) + '</span></td>' +
+                    '<td class="dash-kind"><span class="dash-dot ' + (temp ? 'dash-dot-warn' : 'dash-dot-bad') + '"></span>' + (temp ? 'Temporary' : 'Permanent') + '</td>' +
                     '<td class="text-right rb-actions">' +
                         '<a href="/ip-lookup?ip=' + encodeURIComponent(e.ip) + '" class="rb-btn" title="Look up"><i class="ti ti-search"></i></a>' +
                         '<button type="button" class="rb-btn rb-unblock" data-ip="' + esc(e.ip) + '" title="Unblock"><i class="ti ti-lock-open"></i></button>' +
@@ -638,7 +593,7 @@ $(function() {
             });
             $('#recentBlocks').html(html);
         }).fail(function() {
-            $('#recentBlocks').html('<tr><td class="text-muted">Could not load blocks</td></tr>');
+            $('#recentBlocks').html('<tr><td colspan="6" class="text-muted">Could not load blocks</td></tr>');
         });
     }
     $('#recentBlocks').on('click', '.rb-unblock', function() {
@@ -662,10 +617,14 @@ $(function() {
             var peak = hours.reduce(function(a, b) { return b.count > a.count ? b : a; }, hours[0] || {count: 0});
             var html = '';
             hours.forEach(function(h) {
-                html += '<b style="height:' + Math.max(2, Math.round(h.count / max * 100)) + '%" title="' + h.hour + ': ' + h.count + '"></b>';
+                var pk = d.total && h === peak ? ' class="pk"' : '';
+                html += '<b' + pk + ' style="height:' + Math.max(2, Math.round(h.count / max * 100)) + '%" title="' + esc(h.hour) + ': ' + h.count + '"></b>';
             });
             $('#hourChart').html(html);
-            $('#chart-peak').text(d.total ? d.total + ' LFD block' + (d.total === 1 ? '' : 's') + ' · peak ' + peak.hour : 'No LFD blocks in the last 24h');
+            $('#chart-peak').html(d.total
+                ? '<span>LFD blocks</span><span>' + d.total + '</span><span>Peak hour</span><span>' + esc(peak.hour) + ' &middot; ' + peak.count + '</span>' +
+                  (d.prev_total !== undefined ? '<span>Previous 24h</span><span>' + (d.prev_total || 0) + '</span>' : '')
+                : '<span>No LFD blocks in the last 24h</span><span></span>');
             $('#stat-blocked-sub').text((d.total || 0) + ' LFD block' + (d.total === 1 ? '' : 's') + ' in 24h');
             var el = $('#stat-blocked-delta'), prev = d.prev_total || 0;
             if (!d.total && !prev) { el.text(''); return; }
@@ -678,25 +637,24 @@ $(function() {
     setInterval(loadHourly, 60000);
 
     /* ---------- LFD Event Feed ---------- */
-    var ICONS = {'ban-circle': 'ban', 'ok-circle': 'circle-check', 'warning-sign': 'alert-triangle', 'info-sign': 'info-circle',
-                 'remove-circle': 'circle-x', 'cog': 'settings', 'flash': 'bolt', 'bell': 'bell', 'eye-open': 'eye', 'time': 'clock', 'lock': 'lock'};
     function loadEvents() {
         $.getJSON('/api/lfd/events?lines=30', function(events) {
             if (!events || events.length === 0) {
                 $('#eventFeed').html('<div class="text-center text-muted" style="padding:20px">No recent events</div>');
                 return;
             }
-            var html = '<table class="table table-condensed table-hover" style="margin:0; font-size:12px">';
+            var LEVELS = {block: ['Block', 'bad'], allow: ['Allow', 'ok'], warning: ['Warning', 'warn'], service: ['Service', 'info']};
+            var html = '<table class="table dash-table" style="margin:0"><thead><tr><th style="width:150px">Time</th><th style="width:90px">Level</th><th style="width:150px">IP address</th><th>Event</th></tr></thead><tbody>';
             events.forEach(function(e) {
-                var typeClass = {block:'danger', allow:'success', warning:'warning', service:'info'}[e.type] || '';
-                var ipBtn = e.ip ? ' <a href="/ip-lookup?ip=' + encodeURIComponent(e.ip) + '" class="btn btn-xs btn-default" title="Lookup"><i class="ti ti-search"></i></a>' : '';
-                html += '<tr class="' + typeClass + '">' +
-                    '<td style="width:140px"><small>' + esc(e.timestamp || '') + '</small></td>' +
-                    '<td><i class="ti ti-' + (ICONS[e.icon] || 'circle-dot') + '"></i> ' +
-                    (e.ip ? '<strong>' + esc(e.ip) + '</strong>' + ipBtn + ' ' : '') +
-                    '</td><td>' + esc((e.raw || '').substring(0, 120)) + '</td></tr>';
+                var lv = LEVELS[e.type] || ['Info', 'info'];
+                var ip = e.ip ? '<a class="mono" href="/ip-lookup?ip=' + encodeURIComponent(e.ip) + '" title="Look up">' + esc(e.ip) + '</a>' : '<span class="text-muted">&ndash;</span>';
+                html += '<tr>' +
+                    '<td class="text-muted">' + esc(e.timestamp || '') + '</td>' +
+                    '<td><span class="dash-lvl dash-lvl-' + lv[1] + '">' + lv[0] + '</span></td>' +
+                    '<td>' + ip + '</td>' +
+                    '<td class="dash-ev">' + esc((e.raw || '').substring(0, 160)) + '</td></tr>';
             });
-            html += '</table>';
+            html += '</tbody></table>';
             $('#eventFeed').html(html);
         });
     }

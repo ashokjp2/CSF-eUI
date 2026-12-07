@@ -28,7 +28,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 var myFont = 12;
 $('#fontplus-btn').on('click', function() {
     if (myFont < 20) {

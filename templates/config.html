@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block page_title %}Configuration{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css">
+<link rel="stylesheet" href="/static/vendor/select2/4.0.13/css/select2.min.css">
 <style>
 .select2-container--default .select2-selection--multiple { border-color: #ccc; border-radius: 4px; min-height: 34px; }
 .select2-container--default .select2-selection--multiple .select2-selection__choice { background-color: #337ab7; border: 1px solid #2e6da4; color: #fff; padding: 1px 6px; font-size: 12px; }
@@ -82,7 +82,7 @@
                                 </td>
                                 <td>
                                     <input type="text" class="form-control" name="cfg_{{ setting.key }}"
-                                           value="{{ setting.value }}" onfocus="CSFexpand(this)">
+                                           value="{{ setting.value }}" data-focus-call="CSFexpand">
                                 </td>
                             </tr>
                             {% endfor %}
@@ -118,8 +118,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce }}" src="/static/vendor/select2/4.0.13/js/select2.min.js"></script>
+<script nonce="{{ csp_nonce }}">
 /* ISO 3166-1 alpha-2 country codes */
 var COUNTRY_CODES = [
     {id:'AF',text:'AF — Afghanistan'},{id:'AL',text:'AL — Albania'},{id:'DZ',text:'DZ — Algeria'},

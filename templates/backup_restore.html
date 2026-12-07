@@ -82,7 +82,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 $(function() {
     /* Off-server copies */
     $('#rb-method').on('change', function() { $('.rb-sec').hide().filter('[data-m="' + this.value + '"]').show(); });

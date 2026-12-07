@@ -257,7 +257,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function(){
     var entries = {{ info.entries | tojson }};
     var filetype = '{{ filetype }}';
