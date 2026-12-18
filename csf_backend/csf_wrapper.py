@@ -440,7 +440,7 @@ def load_csf_conf_full():
 def save_csf_conf(changes):
     # A quoted value must never escape its assignment or inject another line.
     if not isinstance(changes, dict) or any(
-        not isinstance(k, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", k)
+        not isinstance(k, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
         or not isinstance(v, str) or any(c in v for c in ('"', '\\', '\r', '\n', '\x00'))
         for k, v in changes.items()
     ):
