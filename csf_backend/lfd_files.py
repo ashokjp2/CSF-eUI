@@ -198,7 +198,7 @@ def save_simple_entries(filetype, entries):
             break
 
     content = "\n".join(header_lines) + "\n"
-    for entry in entries:
+    for entry in _clean_entries(entries):
         val = entry.get("value", "").strip()
         if not val:
             continue
@@ -233,7 +233,7 @@ def save_blocklist_entries(entries):
             break
 
     content = "\n".join(header_lines) + "\n"
-    for entry in entries:
+    for entry in _clean_entries(entries):
         name = entry.get("name", "").strip()
         interval = entry.get("interval", "86400").strip()
         max_entries = entry.get("max", "0").strip()
@@ -289,6 +289,13 @@ def _parse_redirect(raw):
     return entries
 
 
+def _clean_entries(entries):
+    """Entries from the browser: keep only objects, with every value as a string."""
+    if not isinstance(entries, list):
+        return []
+    return [{k: "" if v is None else str(v) for k, v in e.items()} for e in entries if isinstance(e, dict)]
+
+
 def save_csf_file_entries(filetype, entries):
     """Save structured entries back to one of the four CSF file types."""
     if filetype not in CSF_FILE_MAP:
@@ -309,7 +316,7 @@ def save_csf_file_entries(filetype, entries):
     content = "\n".join(header_lines) + "\n"
 
     if info["format"] == "redirect":
-        for entry in entries:
+        for entry in _clean_entries(entries):
             src = entry.get("src_port", "").strip()
             dst = entry.get("dest_port", "").strip()
             proto = entry.get("proto", "tcp").strip().lower()
@@ -321,7 +328,7 @@ def save_csf_file_entries(filetype, entries):
             else:
                 content += f"{src}:{dst}:{proto}\n"
     else:
-        for entry in entries:
+        for entry in _clean_entries(entries):
             val = entry.get("value", "").strip()
             if not val:
                 continue

@@ -1625,7 +1625,7 @@ function renderPortRec(data) {
 }
 
 function reloadPortTag(key) {
-    $.get('/qconfig/port-tags?key=' + key, function(r) {
+    $.get('/api/port-tags/' + encodeURIComponent(key), function(r) {
         if (r && r.raw !== undefined) {
             $('#raw-' + key).val(r.raw);
         }

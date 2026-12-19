@@ -906,8 +906,8 @@ $(function(){
 
     $('#restart-btn').on('click', function(){
         var b = $(this).prop('disabled', true).html('<span class="ti ti-refresh"></span> Restarting...');
-        $.post('/api/restart', function(r){
-            toast(r.success ? 'CSF+LFD restarted' : ('Restart failed: ' + (r.error || 'unknown')),
+        $.post('/action/restartboth', function(r){
+            toast(r.success ? 'CSF+LFD restart started' : ('Restart failed: ' + (r.error || 'unknown')),
                   r.success ? 'success' : 'danger');
         }).fail(function(){ toast('Restart request failed', 'danger'); })
           .always(function(){ b.prop('disabled', false).html('<span class="ti ti-refresh"></span> Restart CSF+LFD'); });

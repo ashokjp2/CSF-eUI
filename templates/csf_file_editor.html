@@ -519,9 +519,9 @@
     $('#restart-btn').on('click', function() {
         var btn = $(this);
         btn.prop('disabled', true).html('<span class="ti ti-refresh spinning"></span> Restarting...');
-        $.post('/api/restart', function(resp) {
+        $.post('/action/restartboth', function(resp) {
             if (resp.success) {
-                showAlert('success', 'CSF + LFD restarted successfully');
+                showAlert('success', 'CSF + LFD restart started; it finishes in the background');
             } else {
                 showAlert('danger', 'Restart failed: ' + (resp.error || 'Unknown error'));
             }

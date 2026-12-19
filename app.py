@@ -367,6 +367,16 @@ def check_csrf():
             logging.getLogger(__name__).warning("safe-apply baseline failed: %s", e)
 
 
+@app.before_request
+def reject_non_object_json():
+    """Every JSON endpoint reads fields with .get(); a list or string body would crash it with a 500."""
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE") or not request.is_json:
+        return
+    body = request.get_json(silent=True)
+    if body is not None and not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
+
+
 def login_required(f):
     @functools.wraps(f)
     def decorated(*args, **kwargs):

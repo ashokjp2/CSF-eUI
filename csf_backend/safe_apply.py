@@ -104,7 +104,11 @@ def status():
 def arm(seconds=DEFAULT_SECONDS):
     """Restart csf+lfd now and start the rollback watchdog. Returns a result dict."""
     from csf_backend import csf_wrapper as csf
-    seconds = max(30, min(MAX_SECONDS, int(seconds or DEFAULT_SECONDS)))
+    try:
+        seconds = int(seconds or DEFAULT_SECONDS)
+    except (TypeError, ValueError):
+        seconds = DEFAULT_SECONDS
+    seconds = max(30, min(MAX_SECONDS, seconds))
     state = _load()
     if state.get("armed"):
         return {"success": False, "error": "A safe apply is already waiting for confirmation"}

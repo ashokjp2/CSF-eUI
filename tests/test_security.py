@@ -578,3 +578,42 @@ def test_fleet_compare_and_allow_sync(site, monkeypatch):
     sign_in(site, viewer, "viewer")
     assert viewer.post("/api/servers/push-allow", json={"servers": ["s1"], "entries": ["198.51.100.0/24"]},
                        headers=csrf(viewer)).status_code == 403
+
+
+@pytest.mark.parametrize("body", [["x"], "text", 5])
+def test_non_object_json_body_is_a_clean_400(site, body):
+    client = site.app.test_client()
+    sign_in(site, client)
+    for path in ["/api/backups", "/api/country/add", "/api/safe-apply/start", "/api/servers/action"]:
+        response = client.post(path, json=body, headers=csrf(client))
+        assert response.status_code == 400, path
+        assert response.json == {"success": False, "error": "Request body must be a JSON object"}
+
+
+def test_list_editor_ignores_malformed_entries(tmp_path, monkeypatch):
+    from csf_backend import lfd_files
+    assert lfd_files._clean_entries("abc") == []
+    assert lfd_files._clean_entries(["abc", None, {"value": 5, "comment": None}]) == [{"value": "5", "comment": ""}]
+
+
+def test_safe_apply_bad_duration_uses_default(monkeypatch):
+    from csf_backend import safe_apply
+    monkeypatch.setattr(safe_apply, "_load", lambda: {"armed": True})
+    assert safe_apply.arm("abc") == {"success": False, "error": "A safe apply is already waiting for confirmation"}
+
+
+def test_frontend_api_urls_have_routes():
+    routes = re.findall(r'@app\.route\("([^"]+)"', Path("app.py").read_text(encoding="utf-8"))
+    patterns = [re.compile("^" + re.sub(r"<[^>]+>", "[^/]+", r) + "$") for r in routes]
+    prefixes = [re.sub(r"<.*", "", r) for r in routes if "<" in r]
+    call = re.compile(r"""(?:url\s*:|\$\.(?:get|post|getJSON|ajax)\(|fetch\()\s*['"](/[^'"?#{}\s]*)""")
+    missing = []
+    for path in list(Path("templates").glob("*.html")) + [Path("static/js/csfv2.js")]:
+        if path.name == "logs.html":  # legacy template, not rendered by any route
+            continue
+        for url in call.findall(path.read_text(encoding="utf-8")):
+            if (any(p.match(url) for p in patterns) or any(url.startswith(p) for p in prefixes)
+                    or (url.endswith("/") and any(r.startswith(url) for r in routes))):  # URL + concatenated part
+                continue
+            missing.append(f"{path.name}: {url}")
+    assert not missing, missing
