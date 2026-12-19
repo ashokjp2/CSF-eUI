@@ -414,27 +414,27 @@
         }
     })();
 
-    // Check for available updates and light the sidebar badge
+    // Sidebar update badge. The cached answer belongs to the installed version and expires,
+    // so installing an update (or a newer check) clears a stale badge without closing the tab.
+    window.setUpdateBadge = function(available, latest) {
+        try {
+            sessionStorage.setItem('csfv2-update-state', JSON.stringify({
+                v: '{{ app_version }}', at: Date.now(), available: !!available, latest: latest || ''}));
+        } catch (e) {}
+        $('#update-badge').toggle(!!available);
+        CSFv2.syncGroupBadges();
+    };
     (function checkUpdateBadge() {
-        var checked = sessionStorage.getItem('csfv2-update-checked');
-        if (checked) {
-            if (sessionStorage.getItem('csfv2-update-available') === '1') {
-                $('#update-badge').show();
-                CSFv2.syncGroupBadges();
-            }
+        var state = null;
+        try { state = JSON.parse(sessionStorage.getItem('csfv2-update-state') || 'null'); } catch (e) {}
+        if (state && state.v === '{{ app_version }}' && Date.now() - state.at < 30 * 60 * 1000) {
+            if (state.available) { $('#update-badge').show(); CSFv2.syncGroupBadges(); }
             return;
         }
         $.getJSON('/api/version/check', function(r) {
-            sessionStorage.setItem('csfv2-update-checked', '1');
-            if (r.update_available) {
-                sessionStorage.setItem('csfv2-update-available', '1');
-                $('#update-badge').show();
-                CSFv2.syncGroupBadges();
-                if (window.location.pathname !== '/updates') {
-                    showToast('CSF-eUI v' + r.latest + ' is available. Open Updates to review it.', 'warning', 8000);
-                }
-            } else {
-                sessionStorage.setItem('csfv2-update-available', '0');
+            setUpdateBadge(r.update_available, r.latest);
+            if (r.update_available && window.location.pathname !== '/updates') {
+                showToast('CSF-eUI v' + r.latest + ' is available. Open Updates to review it.', 'warning', 8000);
             }
         });
     })();

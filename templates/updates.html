@@ -176,11 +176,15 @@
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
 $(function() {
+    // This page has the server's current answer; keep the sidebar badge in step with it.
+    setUpdateBadge({{ 'true' if info.update_available else 'false' }}, {{ info.latest|tojson }});
+
     // Check for updates button
     $('#btn-check').on('click', function() {
         var btn = $(this);
         btn.prop('disabled', true).html('<span class="ti ti-refresh spin"></span> Checking...');
         $.getJSON('/api/version/check?force=1', function(r) {
+            setUpdateBadge(r.update_available, r.latest);
             showToast(r.update_available
                 ? 'Update available: v' + r.latest
                 : 'Already up to date (v' + r.current + ')', r.update_available ? 'warning' : 'success');

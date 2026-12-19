@@ -617,3 +617,38 @@ def test_frontend_api_urls_have_routes():
                 continue
             missing.append(f"{path.name}: {url}")
     assert not missing, missing
+
+
+def test_update_badge_cache_is_tied_to_installed_version(site, tmp_path):
+    """A tab that saw 'update available' before upgrading must not keep the badge lit afterwards."""
+    node = os.environ.get("CSFV2_NODE_TEST_BIN") or shutil.which("node")
+    if not node:
+        pytest.skip("Node is needed to run the badge script")
+    client = site.app.test_client()
+    sign_in(site, client)
+    page = client.get("/settings").get_data(as_text=True)
+    start = page.index("window.setUpdateBadge")
+    end = page.index("})();", page.index("(function checkUpdateBadge()")) + len("})();")
+    snippet = page[start:end]
+    version = site.app_updater.get_current_version()
+    script = "const vm = require('vm'), assert = require('assert');\n"
+    script += "function run(stored, server) {\n"
+    script += "  const store = {'csfv2-update-state': stored}; const badge = {shown: null, fetched: false};\n"
+    script += "  const el = {show(){badge.shown = true; return el;}, toggle(v){badge.shown = v; return el;}};\n"
+    script += "  const $ = () => el; $.getJSON = (url, cb) => { badge.fetched = true; cb(server); };\n"
+    script += "  const sandbox = {$, window: {location: {pathname: '/settings'}}, Date, JSON, showToast(){},\n"
+    script += "    CSFv2: {syncGroupBadges(){}}, sessionStorage: {getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }}};\n"
+    script += "  sandbox.setUpdateBadge = (...a) => sandbox.window.setUpdateBadge(...a);\n"
+    script += "  vm.runInNewContext(" + json.dumps(snippet) + ", sandbox);\n"
+    script += "  return {badge, store};\n}\n"
+    script += "const stale = JSON.stringify({v: '0.0.1', at: Date.now(), available: true});\n"
+    script += "let r = run(stale, {update_available: false, latest: " + json.dumps(version) + "});\n"
+    script += "assert(r.badge.fetched, 'stale version must re-check'); assert.strictEqual(r.badge.shown, false);\n"
+    script += "assert.strictEqual(JSON.parse(r.store['csfv2-update-state']).v, " + json.dumps(version) + ");\n"
+    script += "const fresh = JSON.stringify({v: " + json.dumps(version) + ", at: Date.now(), available: false});\n"
+    script += "r = run(fresh, null); assert(!r.badge.fetched, 'fresh answer is reused');\n"
+    script += "const old = JSON.stringify({v: " + json.dumps(version) + ", at: Date.now() - 31 * 60 * 1000, available: true});\n"
+    script += "r = run(old, {update_available: false}); assert(r.badge.fetched); assert.strictEqual(r.badge.shown, false);\n"
+    path = tmp_path / "update-badge.js"
+    path.write_text(script, encoding="utf-8")
+    subprocess.run([node, str(path)], check=True, capture_output=True)
