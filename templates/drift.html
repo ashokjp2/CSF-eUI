@@ -1,28 +1,123 @@
 {% extends "base.html" %}
 {% block page_title %}Outside Changes{% endblock %}
 
+{% macro val(v) %}{% if v == '' %}<em class="text-muted">(empty)</em>{% else %}{{ v }}{% endif %}{% endmacro %}
+
+{% macro change_row(c, r) %}
+<div class="drift-change" data-id="{{ c.id }}">
+    <div class="drift-change-main">
+        <div class="drift-change-text">
+            {% if c.kind == 'comment' %}
+                <span class="text-muted">Comment text near line {{ c.line }}</span>
+            {% else %}
+                {% for it in c['items'] %}
+                <div class="drift-item">
+                    {% if it.key %}
+                        {% if it.type == 'changed' %}<i class="ti ti-pencil text-warning"></i> <code>{{ it.key }}</code> <span class="drift-old">{{ val(it.old) }}</span> <i class="ti ti-arrow-right text-muted"></i> <span class="drift-new">{{ val(it.new) }}</span>
+                        {% elif it.type == 'added' %}<i class="ti ti-plus text-success"></i> New setting <code>{{ it.key }}</code> = <span class="drift-new">{{ val(it.new) }}</span>
+                        {% else %}<i class="ti ti-minus text-danger"></i> Removed setting <code>{{ it.key }}</code> (was <span class="drift-old">{{ val(it.old) }}</span>)
+                        {% endif %}
+                        {% if it.help %}<div class="drift-help">{{ it.help }}</div>{% endif %}
+                    {% else %}
+                        {% if it.type == 'added' %}<i class="ti ti-plus text-success"></i> Added <code>{{ it.line }}</code>
+                        {% else %}<i class="ti ti-minus text-danger"></i> Removed <code>{{ it.line }}</code>{% endif %}
+                    {% endif %}
+                </div>
+                {% endfor %}
+            {% endif %}
+            <a href="#" class="drift-lines-toggle small">show lines</a>
+        </div>
+        {% if is_admin %}
+        <div class="drift-choice" role="radiogroup" aria-label="Decision for this change">
+            <label title="Keep the new version"><input type="radio" name="c_{{ c.id }}" value="keep" checked><span class="dc-keep"><i class="ti ti-check"></i> Keep</span></label>
+            <label title="Put back what was there before"><input type="radio" name="c_{{ c.id }}" value="undo"><span class="dc-undo"><i class="ti ti-x"></i> Undo</span></label>
+            <label title="Write your own version"><input type="radio" name="c_{{ c.id }}" value="edit"><span class="dc-edit"><i class="ti ti-pencil"></i> Edit</span></label>
+        </div>
+        {% endif %}
+    </div>
+    <div class="drift-lines" style="display:none">
+        {% for l in c.old %}<div class="drift-line-old">− {{ l }}</div>{% endfor %}
+        {% for l in c.new %}<div class="drift-line-new">+ {{ l }}</div>{% endfor %}
+    </div>
+    {% if is_admin %}
+    <textarea class="form-control drift-edit" name="e_{{ c.id }}" rows="{{ [c.new|length, 2]|max if c.new|length < 10 else 10 }}" style="display:none" spellcheck="false">{{ c.new|join('\n') }}</textarea>
+    {% endif %}
+</div>
+{% endmacro %}
+
 {% block content %}
-<p class="text-muted" style="margin-bottom:15px">CSF-eUI keeps a known-good copy of the main firewall files and checks them every 30 seconds. A file changed by anything other than this UI (a shell edit, a script, another tool) appears here. <strong>Keep</strong> makes the file on disk the new known-good copy. <strong>Undo</strong> puts the known-good copy back and restarts the firewall. csf.deny isn't watched because LFD adds to it all the time.</p>
+<p class="text-muted" style="margin-bottom:15px">CSF-eUI keeps a known-good copy of the main firewall files and checks them every 30 seconds. A file changed by anything other than this UI (a shell edit, a script, another tool) appears here. Go through each change and pick <strong>Keep</strong>, <strong>Undo</strong> or <strong>Edit</strong>, then apply. If anything is undone or edited, the file is saved and the firewall restarts. csf.deny isn't watched because LFD adds to it all the time.</p>
 
 {% for r in rows %}
 <div class="panel panel-default">
     <div class="panel-heading">
         <h4><i class="ti ti-file-diff"></i> {{ r.name }} <small class="text-muted">{{ r.path }}</small></h4>
-        <span class="panel-hint">changed {{ r.detected|ago }} · <span class="text-success">+{{ r.added }}</span> <span class="text-danger">−{{ r.removed }}</span></span>
+        <span class="panel-hint">changed {{ r.detected|ago }} · {{ r.settings|length }} setting change{{ '' if r.settings|length == 1 else 's' }}{% if r.comments %} · {{ r.comments|length }} comment-only{% endif %}</span>
     </div>
     <div class="panel-body">
-        <pre style="max-height:420px;overflow:auto;font-size:12px;line-height:1.45">{% for line in r.diff %}{% if line.startswith('+') and not line.startswith('+++') %}<span class="text-success">{{ line }}</span>{% elif line.startswith('-') and not line.startswith('---') %}<span class="text-danger">{{ line }}</span>{% elif line.startswith('@@') %}<span class="text-info">{{ line }}</span>{% else %}{{ line }}{% endif %}
-{% endfor %}{% if r.truncated %}… (diff truncated){% endif %}</pre>
+    {% if r.too_many %}
+        <p class="text-warning"><i class="ti ti-alert-triangle"></i> This file has too many changes to review one by one ({{ r.added }} lines added, {{ r.removed }} removed). Keep or undo the whole file.</p>
+    {% else %}
+    <form method="POST" action="/drift/apply" class="drift-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="name" value="{{ r.name }}">
+        <input type="hidden" name="digest" value="{{ r.digest }}">
+
         {% if is_admin %}
+        <div class="drift-bulk">
+            <span class="text-muted small">Set all:</span>
+            <button type="button" class="btn btn-default btn-xs" data-drift-all="keep"><i class="ti ti-check"></i> Keep all</button>
+            <button type="button" class="btn btn-default btn-xs" data-drift-all="undo"><i class="ti ti-x"></i> Undo all</button>
+        </div>
+        {% endif %}
+
+        {% if r.settings %}
+        <div class="drift-list">{% for c in r.settings %}{{ change_row(c, r) }}{% endfor %}</div>
+        {% else %}
+        <p class="text-muted"><i class="ti ti-info-circle"></i> No settings changed, only comments.</p>
+        {% endif %}
+
+        {% if r.comments %}
+        <div class="drift-group">
+            <div class="drift-group-head">
+                <a href="#" class="drift-group-toggle"><i class="ti ti-chevron-right"></i> {{ r.comments|length }} comment-only change{{ '' if r.comments|length == 1 else 's' }}</a>
+                <span class="text-muted small">— text after <code>#</code>, no effect on the firewall</span>
+                {% if is_admin %}
+                <span class="pull-right">
+                    <button type="button" class="btn btn-default btn-xs" data-drift-group="keep"><i class="ti ti-check"></i> Keep these</button>
+                    <button type="button" class="btn btn-default btn-xs" data-drift-group="undo"><i class="ti ti-x"></i> Undo these</button>
+                </span>
+                {% endif %}
+            </div>
+            <div class="drift-list drift-group-body" style="display:none">{% for c in r.comments %}{{ change_row(c, r) }}{% endfor %}</div>
+        </div>
+        {% endif %}
+
+        {% if is_admin %}
+        <div class="drift-actions">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="ti ti-device-floppy"></i> Apply my choices</button>
+            <span class="drift-summary text-muted small"></span>
+        </div>
+        {% endif %}
+    </form>
+    {% endif %}
+
+    {% if is_admin %}
+    <div class="drift-whole">
+        <span class="text-muted small">Whole file:</span>
         <form method="POST" action="/drift/accept" style="display:inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="name" value="{{ r.name }}">
-            <button class="btn btn-success btn-sm"><i class="ti ti-check"></i> Keep this change</button>
+            <button class="btn btn-link btn-xs"><i class="ti ti-check"></i> Keep everything</button>
         </form>
-        <form method="POST" action="/drift/restore" style="display:inline" data-confirm="Undo the outside change to {{ r.name }} and restart the firewall?">
+        <form method="POST" action="/drift/restore" style="display:inline" data-confirm="Undo every outside change to {{ r.name }} and restart the firewall?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="name" value="{{ r.name }}">
-            <button class="btn btn-danger btn-sm"><i class="ti ti-arrow-back-up"></i> Undo it and restart the firewall</button>
+            <button class="btn btn-link btn-xs text-danger"><i class="ti ti-arrow-back-up"></i> Undo everything and restart</button>
         </form>
-        {% endif %}
+        <a href="#" class="drift-raw-toggle small">raw diff</a>
+    </div>
+    <pre class="drift-raw" style="display:none">{% for line in r.diff %}{% if line.startswith('+') and not line.startswith('+++') %}<span class="text-success">{{ line }}</span>{% elif line.startswith('-') and not line.startswith('---') %}<span class="text-danger">{{ line }}</span>{% elif line.startswith('@@') %}<span class="text-info">{{ line }}</span>{% else %}{{ line }}{% endif %}
+{% endfor %}{% if r.truncated %}… (diff truncated){% endif %}</pre>
+    {% endif %}
     </div>
 </div>
 {% else %}

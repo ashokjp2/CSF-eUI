@@ -3885,6 +3885,35 @@ def drift_accept():
     return redirect(url_for("drift_page"))
 
 
+@app.route("/drift/apply", methods=["POST"])
+@login_required
+def drift_apply():
+    if not _is_admin():
+        flash("Only an admin can review outside changes", "danger")
+        return redirect(url_for("drift_page"))
+    name = request.form.get("name", "")
+    choices, edits = {}, {}
+    for key, val in request.form.items():
+        if key.startswith("c_") and key[2:].isdigit() and val in ("keep", "undo", "edit"):
+            choices[int(key[2:])] = val
+        elif key.startswith("e_") and key[2:].isdigit():
+            edits[int(key[2:])] = val[:20000]
+    ok, msg, changed = drift.apply_choices(name, request.form.get("digest", ""), choices, edits)
+    if not ok:
+        flash(msg, "danger")
+        return redirect(url_for("drift_page"))
+    audit_log.log_event("config_change", _actor(), request.remote_addr, f"Reviewed outside change: {msg}")
+    if changed:
+        r = csf.csf_restart()
+        if r.get("success", True):
+            flash(f"{msg}. Saved and restarted the firewall.", "success")
+        else:
+            flash(f"{msg}. Saved, but the firewall restart reported a problem: {(r.get('stderr') or r.get('output') or '')[:200]}", "warning")
+    else:
+        flash(f"{msg}. The file on disk is now the known-good copy.", "success")
+    return redirect(url_for("drift_page"))
+
+
 @app.route("/drift/restore", methods=["POST"])
 @login_required
 def drift_restore():

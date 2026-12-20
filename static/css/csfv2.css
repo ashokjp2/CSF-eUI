@@ -2717,3 +2717,43 @@ pre { border-radius: 6px; font-size: 12px; }
 .ipset-cap-alert { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .ipset-cap-alert .ipset-cap-text { flex: 1; min-width: 260px; }
 .ipset-cap-alert .mono { font-family: var(--font-mono); font-size: 12px; }
+
+/* Outside Changes review (drift.html) */
+.drift-bulk { margin-bottom: 10px; display: flex; gap: 6px; align-items: center; }
+.drift-list { border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; }
+.drift-change { padding: 10px 14px; border-top: 1px solid var(--border-light); background: var(--panel-bg); }
+.drift-change:first-child { border-top: 0; }
+.drift-change.is-undo { background: var(--danger-soft); }
+.drift-change.is-edit { background: var(--accent-soft); }
+.drift-change-main { display: flex; gap: 12px; align-items: flex-start; }
+.drift-change-text { flex: 1; min-width: 0; word-break: break-word; }
+.drift-item + .drift-item { margin-top: 4px; }
+.drift-item code { font-weight: 600; }
+.drift-old { color: var(--danger); text-decoration: line-through; font-family: var(--font-mono); font-size: 12px; }
+.drift-new { color: var(--success); font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
+.drift-change.is-undo .drift-old { text-decoration: none; font-weight: 600; }
+.drift-change.is-undo .drift-new { text-decoration: line-through; font-weight: 400; }
+.drift-help { color: var(--text-muted); font-size: 12px; margin: 2px 0 0 18px; }
+.drift-lines-toggle { color: var(--text-muted); }
+.drift-lines { margin-top: 8px; font-family: var(--font-mono); font-size: 12px; background: var(--bg-tertiary); border-radius: 4px; padding: 6px 8px; max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.drift-line-old { color: var(--danger); }
+.drift-line-new { color: var(--success); }
+.drift-edit { margin-top: 8px; font-family: var(--font-mono); font-size: 12px; }
+.drift-choice { display: inline-flex; flex-shrink: 0; border: 1px solid var(--input-border); border-radius: 6px; overflow: hidden; }
+.drift-choice label { margin: 0; font-weight: 500; cursor: pointer; }
+.drift-choice input { position: absolute; opacity: 0; pointer-events: none; }
+.drift-choice span { display: inline-block; padding: 4px 10px; font-size: 12px; color: var(--text-secondary); background: var(--input-bg); }
+.drift-choice label + label span { border-left: 1px solid var(--input-border); }
+.drift-choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.drift-choice input:checked + .dc-keep { background: var(--success); color: #fff; }
+.drift-choice input:checked + .dc-undo { background: var(--danger); color: #fff; }
+.drift-choice input:checked + .dc-edit { background: var(--accent); color: #fff; }
+.drift-group { margin-top: 12px; border: 1px solid var(--border-color); border-radius: 6px; }
+.drift-group-head { padding: 8px 14px; background: var(--panel-heading); }
+.drift-group-head .ti-chevron-right { transition: transform var(--transition); display: inline-block; }
+.drift-group.open .drift-group-head .ti-chevron-right { transform: rotate(90deg); }
+.drift-group .drift-list { border: 0; border-top: 1px solid var(--border-color); border-radius: 0; }
+.drift-actions { margin-top: 14px; display: flex; gap: 10px; align-items: center; }
+.drift-whole { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-light); }
+.drift-raw { margin-top: 8px; max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.45; }
+@media (max-width: 767px) { .drift-change-main { flex-direction: column; } }

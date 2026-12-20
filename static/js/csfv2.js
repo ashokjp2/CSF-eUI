@@ -1055,8 +1055,49 @@ $(document).ready(function() {
     $(document).on('submit', 'form[data-confirm]', function(e) {
         if (!window.confirm($(this).attr('data-confirm'))) { e.preventDefault(); e.stopImmediatePropagation(); }
     });
+    initDriftReview();
     document.addEventListener('error', function(e) {
         var t = e.target;
         if (t && t.classList && t.classList.contains('hide-on-error')) t.style.display = 'none';
     }, true);
 })(typeof jQuery !== 'undefined' ? jQuery : null);
+
+/* Outside Changes page: per-change Keep / Undo / Edit */
+function initDriftReview() {
+    if (!$('.drift-form').length) return;
+    function sync($form) {
+        var n = { keep: 0, undo: 0, edit: 0 };
+        $form.find('.drift-change').each(function() {
+            var v = $(this).find('.drift-choice input:checked').val() || 'keep';
+            n[v]++;
+            $(this).toggleClass('is-undo', v === 'undo').toggleClass('is-edit', v === 'edit');
+            $(this).find('.drift-edit').toggle(v === 'edit');
+        });
+        var txt = n.keep + ' kept, ' + n.undo + ' undone, ' + n.edit + ' edited';
+        txt += (n.undo || n.edit) ? ' · the firewall will restart' : ' · the file stays as it is';
+        $form.find('.drift-summary').text(txt);
+    }
+    function setAll($scope, v) {
+        $scope.find('.drift-choice input[value="' + v + '"]').prop('checked', true);
+        sync($scope.closest('.drift-form'));
+    }
+    $(document).on('change', '.drift-choice input', function() { sync($(this).closest('.drift-form')); });
+    $(document).on('click', '[data-drift-all]', function() { setAll($(this).closest('.drift-form'), $(this).data('drift-all')); });
+    $(document).on('click', '[data-drift-group]', function() { setAll($(this).closest('.drift-group'), $(this).data('drift-group')); });
+    $(document).on('click', '.drift-lines-toggle', function(e) {
+        e.preventDefault();
+        var $l = $(this).closest('.drift-change').find('.drift-lines').toggle();
+        $(this).text($l.is(':visible') ? 'hide lines' : 'show lines');
+    });
+    $(document).on('click', '.drift-group-toggle', function(e) {
+        e.preventDefault();
+        var $g = $(this).closest('.drift-group').toggleClass('open');
+        $g.find('.drift-group-body').toggle($g.hasClass('open'));
+    });
+    $(document).on('click', '.drift-raw-toggle', function(e) { e.preventDefault(); $(this).closest('.panel-body').find('.drift-raw').toggle(); });
+    $(document).on('submit', '.drift-form', function(e) {
+        var s = $(this).find('.drift-summary').text();
+        if (/restart/.test(s) && !/stays/.test(s) && !window.confirm('Apply: ' + s + '?')) e.preventDefault();
+    });
+    $('.drift-form').each(function() { sync($(this)); });
+}

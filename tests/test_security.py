@@ -668,3 +668,31 @@ def test_update_badge_cache_is_tied_to_installed_version(site, tmp_path):
     path = tmp_path / "update-badge.js"
     path.write_text(script, encoding="utf-8")
     subprocess.run([node, str(path)], check=True, capture_output=True)
+
+
+def test_outside_changes_reviewed_one_by_one(site, tmp_path, monkeypatch):
+    from csf_backend import drift
+    watched = tmp_path / "csf.conf.watched"
+    watched.write_text('# intro\nTCP_IN = "22"\nTESTING = "1"\n# tail\n')
+    assert drift.check() == []
+    watched.write_text('# intro changed\nTCP_IN = "22,3306"\nTESTING = "1"\nNEW_ONE = "5"\n# tail\n')
+    drift.check()
+    row = drift.details()[0]
+    kinds = [c["kind"] for c in row["changes"]]
+    assert "comment" in kinds and "setting" in kinds
+    tcp = next(c for c in row["settings"] if any(i.get("key") == "TCP_IN" for i in c["items"]))
+    new_one = next(c for c in row["settings"] if any(i.get("key") == "NEW_ONE" for i in c["items"]))
+    comment = row["comments"][0]
+    restarts = []
+    monkeypatch.setattr(site.csf, "csf_restart", lambda: restarts.append(1) or {"success": True})
+    client = site.app.test_client()
+    sign_in(site, client)
+    assert "Apply my choices" in client.get("/drift").get_data(as_text=True)
+    client.post("/drift/apply", data={"name": "csf.conf", "digest": "stale", "csrf_token": csrf(client)["X-CSRFToken"]})
+    assert drift.pending() and not restarts       # a stale review changes nothing
+    client.post("/drift/apply", data={
+        "name": "csf.conf", "digest": row["digest"], "csrf_token": csrf(client)["X-CSRFToken"],
+        f"c_{tcp['id']}": "edit", f"e_{tcp['id']}": 'TCP_IN = "22,443"',
+        f"c_{new_one['id']}": "undo", f"c_{comment['id']}": "keep"})
+    assert watched.read_text() == '# intro changed\nTCP_IN = "22,443"\nTESTING = "1"\n# tail\n'
+    assert drift.pending() == [] and restarts == [1] and drift.check() == []

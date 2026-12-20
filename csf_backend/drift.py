@@ -9,6 +9,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -155,9 +156,144 @@ def details():
                                          lineterm="", n=2))
         added = sum(1 for d in diff if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff if d.startswith("-") and not d.startswith("---"))
+        changes = _changes(base, cur)
         rows.append({**item, "path": WATCHED[name], "diff": diff[:800], "truncated": len(diff) > 800,
-                     "added": added, "removed": removed})
+                     "added": added, "removed": removed, "digest": _digest(cur),
+                     "changes": changes[:MAX_CHANGES], "too_many": len(changes) > MAX_CHANGES,
+                     "settings": [c for c in changes[:MAX_CHANGES] if c["kind"] != "comment"],
+                     "comments": [c for c in changes[:MAX_CHANGES] if c["kind"] == "comment"]})
     return rows
+
+
+MAX_CHANGES = 400
+_SETTING_RE = re.compile(r'^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*"?(.*?)"?\s*$')
+
+
+def _settings_in(lines):
+    out = {}
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = _SETTING_RE.match(s)
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def _entries_in(lines):
+    return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
+
+
+def _opcodes(base, cur):
+    a, b = base.splitlines(True), cur.splitlines(True)
+    ops = []
+    for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op[0] != "equal":
+            ops += _split_block(a, b, *op)
+    return a, b, ops
+
+
+def _runs(lines, start, end):
+    """[(is_comment, from, to)] runs of comment/blank lines vs. other lines."""
+    out = []
+    for k in range(start, end):
+        c = not lines[k].strip() or lines[k].lstrip().startswith("#")
+        if out and out[-1][0] == c:
+            out[-1][2] = k + 1
+        else:
+            out.append([c, k, k + 1])
+    return out
+
+
+def _split_block(a, b, tag, i1, i2, j1, j2):
+    """Split a replaced block into comment and setting parts when both sides line up, so a
+    comment edit next to a setting edit can be decided on its own."""
+    if tag != "replace":
+        return [(tag, i1, i2, j1, j2)]
+    ra, rb = _runs(a, i1, i2), _runs(b, j1, j2)
+    if len(ra) < 2 or [r[0] for r in ra] != [r[0] for r in rb]:
+        return [(tag, i1, i2, j1, j2)]
+    return [("replace", x[1], x[2], y[1], y[2]) for x, y in zip(ra, rb) if a[x[1]:x[2]] != b[y[1]:y[2]]]
+
+
+def _changes(base, cur):
+    """Each changed block as one reviewable change, with a plain-English summary."""
+    from csf_backend import setting_help
+    a, b, ops = _opcodes(base, cur)
+    out = []
+    for i, (_tag, i1, i2, j1, j2) in enumerate(ops):
+        old = [ln.rstrip("\r\n") for ln in a[i1:i2]]
+        new = [ln.rstrip("\r\n") for ln in b[j1:j2]]
+        so, sn = _settings_in(old), _settings_in(new)
+        items = []
+        for k in sn:
+            if k in so and so[k] != sn[k]:
+                items.append({"type": "changed", "key": k, "old": so[k], "new": sn[k]})
+            elif k not in so:
+                items.append({"type": "added", "key": k, "new": sn[k]})
+        items += [{"type": "removed", "key": k, "old": so[k]} for k in so if k not in sn]
+        if not so and not sn:   # list files (csf.allow, csf.ignore…) and scripts: one line per entry
+            eo, en = _entries_in(old), _entries_in(new)
+            items += [{"type": "added", "line": e} for e in en if e not in eo]
+            items += [{"type": "removed", "line": e} for e in eo if e not in en]
+        for it in items:
+            h = setting_help.get_help(it.get("key", "")) if it.get("key") else None
+            if h:
+                it["help"] = h.get("plain", "")
+        out.append({"id": i, "line": j1 + 1, "old": old, "new": new,
+                    "kind": "comment" if not items else "setting", "items": items})
+    return out
+
+
+def apply_choices(name, digest, choices, edits):
+    """Rebuild the file from the reviewed changes. choices: {id: 'keep'|'undo'|'edit'},
+    edits: {id: text}. Unlisted changes are kept. Returns (ok, message, file_changed)."""
+    if name not in WATCHED:
+        return False, "Unknown file", False
+    path = WATCHED[name]
+    with _lock:
+        base = _baseline(name)
+        cur = _read(path)
+        if base is None or cur is None:
+            return False, "No saved copy of that file", False
+        if _digest(cur) != digest:
+            return False, f"{name} changed again while you were reviewing it. Review the latest version.", False
+        a, b, ops = _opcodes(base, cur)
+        nl = "\r\n" if "\r\n" in cur else "\n"
+        parts, pos = [], 0
+        for i, (_tag, i1, i2, j1, j2) in enumerate(ops):
+            parts += a[pos:i1]
+            pick = choices.get(i, "keep")
+            if pick == "undo":
+                parts += a[i1:i2]
+            elif pick == "edit":
+                text = (edits.get(i) or "").replace("\r\n", "\n").replace("\r", "\n")
+                lines = text.split("\n")
+                if lines and lines[-1] == "":
+                    lines.pop()
+                parts += [ln + nl for ln in lines]
+            else:
+                parts += b[j1:j2]
+            pos = i2
+        parts += a[pos:]
+        merged = "".join(parts)
+        changed = merged != cur
+        if changed:
+            try:
+                mode = os.stat(path).st_mode & 0o777
+            except OSError:
+                mode = 0o700 if name.endswith(".sh") else 0o600
+            _atomic_write(path, merged, mode)
+        _atomic_write(_baseline_path(name), merged)
+        state = _load_state()
+        state.get("pending", {}).pop(name, None)
+        _save_state(state)
+    kept = sum(1 for i in range(len(ops)) if choices.get(i, "keep") == "keep")
+    undone = sum(1 for v in choices.values() if v == "undo")
+    edited = sum(1 for v in choices.values() if v == "edit")
+    bits = [f"{n} {w}" for n, w in ((kept, "kept"), (undone, "undone"), (edited, "edited")) if n]
+    return True, f"{name}: " + ", ".join(bits or ["no changes"]), changed
 
 
 def accept(name):
