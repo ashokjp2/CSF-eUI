@@ -28,14 +28,30 @@ echo "=== CSF-eUI install started at $(date) ==="
 
 section "Checking requirements"
 
-# Python 3.9+
-$PYTHON -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" \
-    || error "Python 3.9+ required. Install with: apt-get install python3"
-
 # CSF must already be installed
 [[ -x /usr/sbin/csf ]] || error "CSF is not installed. Install the Aetherinox fork first (https://github.com/Aetherinox/csf-firewall):
   cd /tmp && wget https://download.configserver.dev/csf.tgz
   tar -xzf csf.tgz && cd csf && sh install.sh"
+
+# System packages. Minimal cloud images (Ubuntu 24.04/26.04 "minimized") ship without git,
+# cron or python3-venv. A package missing from the distro must not abort the install, so
+# only the ones the app cannot run without are required; the rest are best effort.
+section "Installing system packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq || warn "apt-get update failed; using the existing package lists."
+REQUIRED_PKGS="python3 python3-venv python3-pip git curl ipset cron"
+# shellcheck disable=SC2086
+apt-get install -y --quiet $REQUIRED_PKGS || error "Could not install required packages: $REQUIRED_PKGS"
+# csf reads /etc/crontab and runs its own cron jobs; minimal images have no cron at all.
+systemctl enable --now cron >/dev/null 2>&1 || warn "Could not enable the cron service."
+for pkg in whois dnsutils wget perl libwww-perl unzip sendmail; do
+    apt-get install -y --quiet "$pkg" >/dev/null 2>&1 \
+        || warn "Optional package $pkg could not be installed; features that use it may be limited."
+done
+
+# Python 3.9+
+$PYTHON -c "import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)" \
+    || error "Python 3.9+ required. Install with: apt-get install python3"
 
 info "Requirements met."
 
@@ -57,7 +73,6 @@ cd "$INSTALL_DIR"
 # ── Python environment ────────────────────────────────────────────────────────
 
 section "Installing application dependencies"
-apt-get install -y --quiet python3-venv python3-pip whois dnsutils curl wget perl perl6 libwww-perl ipset sendmail unzip
 $PYTHON -m venv "$INSTALL_DIR/venv"
 "$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade pip
 "$INSTALL_DIR/venv/bin/pip" install --quiet -r "$INSTALL_DIR/requirements.txt"

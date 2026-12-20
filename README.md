@@ -110,7 +110,7 @@ The installer handles everything else: Python venv, required system utilities (i
 Install the [Aetherinox csf-firewall fork](https://github.com/Aetherinox/csf-firewall). The original `download.configserver.com` package is no longer maintained.
 
 ```bash
-apt-get update && apt-get install -y perl wget ipset libcrypt-ssleay-perl libio-socket-inet6-perl libio-socket-ssl-perl libnet-libidn-perl libsocket6-perl
+apt-get update && apt-get install -y perl wget ipset cron unzip dnsutils libwww-perl libcrypt-ssleay-perl libio-socket-inet6-perl libio-socket-ssl-perl libnet-libidn-perl libsocket6-perl
 cd /tmp
 wget https://download.configserver.dev/csf.tgz
 tar -xzf csf.tgz && cd csf && sh install.sh
@@ -128,10 +128,10 @@ Full details, release tarballs and checksums are at [docs.configserver.dev](http
 ### Step 2 — Clone and install CSF-eUI
 
 ```bash
-git clone https://github.com/ashokjp2/CSF-eUI.git /opt/csfv2
-cd /opt/csfv2
-bash install.sh
+apt-get install -y git && git clone https://github.com/ashokjp2/CSF-eUI.git /opt/csfv2 && cd /opt/csfv2 && bash install.sh
 ```
+
+Minimal Ubuntu images ship without `git`, so it is installed first. The steps are joined with `&&` so nothing runs from the wrong folder if one fails (a bare `bash install.sh` in `/tmp/csf` would re-run CSF's own installer).
 
 The installer will:
 
