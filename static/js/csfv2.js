@@ -1012,6 +1012,25 @@ $(document).ready(function() {
         });
     });
 
+    // Country lists loaded as iptables rules (LF_IPSET off): switch to ipsets and restart csf + lfd
+    $(document).on('click', '.js-ipset-enable', function() {
+        var btn = $(this);
+        if (!confirm('Turn on LF_IPSET and restart csf and lfd?\n\nCountry lists will load as IP sets instead of thousands of firewall rules.')) return;
+        btn.prop('disabled', true).text('Restarting firewall…');
+        $.post('/api/ipset-capacity/enable').done(function(r) {
+            if (r.success) {
+                CSFv2.toast(r.message, 'success', 8000);
+                btn.closest('.ipset-cap-alert').slideUp(200);
+            } else {
+                CSFv2.toast(r.error || 'Could not turn on IP sets', 'danger', 8000);
+                btn.prop('disabled', false).text('Try again');
+            }
+        }).fail(function() {
+            CSFv2.toast('Request failed', 'danger', 6000);
+            btn.prop('disabled', false).text('Try again');
+        });
+    });
+
     if ($('.stat-card, .sum-cell').length > 0) {
         CSFv2.startAutoRefresh(10000);
     }

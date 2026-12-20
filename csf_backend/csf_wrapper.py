@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import shlex
 import os
@@ -504,6 +505,25 @@ def raise_ipset_maxelem_and_restart():
         return {"success": False, "error": f"LF_IPSET_MAXELEM set to {value}, but the firewall restart failed: {err}"}
     return {"success": True, "value": value,
             "message": f"LF_IPSET_MAXELEM set to {value}. The firewall is restarting; loading large countries can take a minute."}
+
+
+def enable_ipset_and_restart():
+    """Turn on LF_IPSET so country lists load as ipsets instead of one iptables rule per
+    range, then restart csf and lfd through systemd without waiting. save_csf_conf raises
+    LF_IPSET_MAXELEM in the same save when a country would not fit."""
+    if str(load_csf_conf().get("LF_IPSET", "0")).strip() == "1":
+        return {"success": False, "error": "LF_IPSET is already on."}
+    if not shutil.which("ipset"):
+        return {"success": False, "error": "The ipset command is not installed. Run: apt-get install -y ipset"}
+    saved = save_csf_conf({"LF_IPSET": "1"})
+    if not saved.get("success"):
+        return saved
+    r1 = run_command(["systemctl", "restart", "--no-block", "csf.service"], timeout=30)
+    r2 = run_command(["systemctl", "restart", "--no-block", "lfd.service"], timeout=30)
+    if not (r1.get("success") and r2.get("success")):
+        err = (r1.get("stderr") or r2.get("stderr") or "").strip()
+        return {"success": False, "error": f"LF_IPSET turned on, but the firewall restart failed: {err}"}
+    return {"success": True, "message": "LF_IPSET is on. The firewall is restarting and will load the country lists as IP sets."}
 
 
 # File management

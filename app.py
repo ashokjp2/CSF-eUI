@@ -3074,6 +3074,17 @@ def api_ipset_capacity_fix():
     return jsonify(result)
 
 
+@app.route("/api/ipset-capacity/enable", methods=["POST"])
+@login_required
+def api_ipset_capacity_enable():
+    """Load country lists as ipsets (LF_IPSET=1) instead of thousands of iptables rules."""
+    result = csf.enable_ipset_and_restart()
+    if result.get("success"):
+        audit_log.log_event("config", _actor(), request.remote_addr,
+                            "LF_IPSET=1 (country lists were loaded as iptables rules); csf+lfd restarted")
+    return jsonify(result)
+
+
 @app.route("/api/country/add", methods=["POST"])
 @login_required
 def api_country_add():

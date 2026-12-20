@@ -79,8 +79,11 @@ def check(conf):
     """Capacity report for the dashboard and Country Blocks page.
 
     Returns {"enabled", "maxelem", "sets": [...], "over": [...], "unknown": [...],
-    "largest": {...} or None, "recommended": int}. "over" is only filled when
-    LF_IPSET is on, since without ipsets csf uses plain iptables rules instead.
+    "largest": {...} or None, "recommended": int, "no_ipset": [...]}. "over" is only
+    filled when LF_IPSET is on, since without ipsets csf uses plain iptables rules
+    instead. "no_ipset" lists the countries loaded that way: one iptables rule per
+    range (thousands per country), which keeps lfd at full CPU for minutes on every
+    start or CC_INTERVAL refresh and makes every packet walk all those rules.
     """
     enabled = str(conf.get("LF_IPSET", "0")).strip() == "1"
     maxelem = current_maxelem(conf)
@@ -105,6 +108,7 @@ def check(conf):
         "unknown": unknown,
         "largest": largest,
         "recommended": max(recommended, maxelem),
+        "no_ipset": [] if enabled else [c.upper() for c in country_codes(conf)],
     }
 
 

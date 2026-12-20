@@ -16,3 +16,16 @@
     {% endif %}
 </div>
 {% endif %}
+{% if ipset_cap and ipset_cap.no_ipset %}
+<div class="alert alert-warning ipset-cap-alert">
+    <div class="ipset-cap-text">
+        <b>Country blocks are loaded without IP sets.</b>
+        {{ ipset_cap.no_ipset|join(', ') }} {{ 'is' if ipset_cap.no_ipset|length == 1 else 'are' }} added as one firewall rule per address range,
+        often thousands per country. lfd runs at full CPU for minutes on every start and country refresh, and every packet is checked against all of them.
+        Turning on <span class="mono">LF_IPSET</span> loads each country as one fast IP set.
+    </div>
+    {% if session.get('role') != 'viewer' %}
+    <button type="button" class="btn btn-warning btn-sm js-ipset-enable">Use IP sets and restart firewall</button>
+    {% endif %}
+</div>
+{% endif %}

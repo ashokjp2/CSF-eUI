@@ -696,3 +696,36 @@ def test_outside_changes_reviewed_one_by_one(site, tmp_path, monkeypatch):
         f"c_{new_one['id']}": "undo", f"c_{comment['id']}": "keep"})
     assert watched.read_text() == '# intro changed\nTCP_IN = "22,443"\nTESTING = "1"\n# tail\n'
     assert drift.pending() == [] and restarts == [1] and drift.check() == []
+
+
+def test_country_lists_without_ipsets_are_flagged_and_fixable(tmp_path, monkeypatch):
+    """CC_DENY with LF_IPSET off loads one iptables rule per range and pins lfd's CPU."""
+    from csf_backend import ipset_capacity
+    monkeypatch.setattr(ipset_capacity, "ZONE_DIR", str(tmp_path / "zone"))
+    assert ipset_capacity.check({"LF_IPSET": "0", "CC_DENY": "IL,fr"})["no_ipset"] == ["FR", "IL"]
+    assert ipset_capacity.check({"LF_IPSET": "1", "CC_DENY": "IL,FR"})["no_ipset"] == []
+    assert ipset_capacity.check({"LF_IPSET": "0", "CC_DENY": ""})["no_ipset"] == []
+
+    conf = tmp_path / "csf.conf"
+    conf.write_text('LF_IPSET = "0"\nLF_IPSET_MAXELEM = "65536"\nCC_DENY = "IL,FR"\n')
+    monkeypatch.setattr(csf_wrapper, "CSF_CONF", str(conf))
+    restarts = []
+    monkeypatch.setattr(csf_wrapper, "run_command", lambda cmd, **k: restarts.append(cmd) or {"success": True})
+    monkeypatch.setattr(csf_wrapper.shutil, "which", lambda name: None)
+    assert not csf_wrapper.enable_ipset_and_restart()["success"] and not restarts
+    monkeypatch.setattr(csf_wrapper.shutil, "which", lambda name: "/usr/sbin/" + name)
+    assert csf_wrapper.enable_ipset_and_restart()["success"]
+    assert csf_wrapper.load_csf_conf()["LF_IPSET"] == "1"
+    assert [c[2:] for c in restarts] == [["--no-block", "csf.service"], ["--no-block", "lfd.service"]]
+    assert not csf_wrapper.enable_ipset_and_restart()["success"]  # already on
+
+
+def test_no_ipset_warning_renders_with_fix_button(site):
+    from flask import render_template_string
+    with site.app.test_request_context("/"):
+        html = render_template_string('{% include "_ipset_capacity_alert.html" %}',
+                                      ipset_cap={"over": [], "no_ipset": ["IL", "FR"]})
+    assert "IL, FR are added as one firewall rule per address range" in html
+    assert "js-ipset-enable" in html
+    js = Path("static/js/csfv2.js").read_text(encoding="utf-8")
+    assert "$.post('/api/ipset-capacity/enable')" in js
