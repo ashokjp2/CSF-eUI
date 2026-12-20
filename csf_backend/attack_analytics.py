@@ -9,6 +9,7 @@ from csf_backend.ip_utils import extract_ips
 
 LOG_FILES = ["/var/log/lfd.log", "/var/log/auth.log", "/var/log/syslog"]
 GEOIP_LOOKUP_LIMIT = 100
+MAX_TAIL_LINES = 70000
 GEOIP_REFRESH_SECONDS = 300
 _GEOIP_CACHE = {}
 _GEOIP_LAST_LOOKUP = 0.0
@@ -49,7 +50,8 @@ def _parse_log_timestamp(line, now):
     if iso_match:
         try:
             timestamp = datetime.fromisoformat(iso_match.group(1).replace("Z", "+00:00"))
-            return timestamp.replace(tzinfo=None) if timestamp.tzinfo else timestamp
+            # Compare in server-local time, like the syslog stamps and datetime.now().
+            return timestamp.astimezone().replace(tzinfo=None) if timestamp.tzinfo else timestamp
         except ValueError:
             return None
     return None
@@ -105,10 +107,16 @@ def get_analytics(hours=24):
 
     now = datetime.now()
     cutoff = now - timedelta(hours=hours)
+    # Longer periods need more of each log; about a day of a busy server per 10k lines.
+    max_lines = min(MAX_TAIL_LINES, 10000 * max(1, -(-hours // 24)))
 
     for path in LOG_FILES:
-        for line in _read_tail(path):
+        for line in _read_tail(path, max_lines):
             if not _is_attack_line(line):
+                continue
+            # Every figure covers only the chosen period; lines without a readable time are skipped.
+            timestamp = _parse_log_timestamp(line, now)
+            if not timestamp or timestamp < cutoff:
                 continue
 
             ips = extract_ips(line)
@@ -147,9 +155,7 @@ def get_analytics(hours=24):
                     ip_reasons[ip].append(reason)
 
             # Hourly bucket; both traditional syslog and ISO-8601 logs are common.
-            timestamp = _parse_log_timestamp(line, now)
-            if timestamp and timestamp >= cutoff:
-                hourly[timestamp.strftime("%H:00")] += 1
+            hourly[timestamp.strftime("%H:00")] += 1
 
     # Log annotations are preferred, with bounded cached GeoIP enrichment as a fallback.
     missing_country_ips = [ip for ip, _ in ip_counter.most_common(GEOIP_LOOKUP_LIMIT)
