@@ -267,7 +267,7 @@
             {% endif %}
             {% endwith %}
             {% if drift_pending and request.path != '/drift' %}
-            <div class="alert alert-warning" style="margin-bottom:10px">
+            <div class="alert alert-warning" data-persist="1" style="margin-bottom:10px">
                 <i class="ti ti-file-alert"></i> <strong>{{ drift_pending|map(attribute='name')|join(', ') }}</strong>
                 {{ 'was' if drift_pending|length == 1 else 'were' }} changed outside CSF-eUI ({{ drift_pending[0].detected|ago }}).
                 <a href="/drift" class="alert-link">Review the changes</a> to keep or undo them.

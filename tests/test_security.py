@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -617,6 +618,21 @@ def test_frontend_api_urls_have_routes():
                 continue
             missing.append(f"{path.name}: {url}")
     assert not missing, missing
+
+
+def test_page_banners_with_links_are_not_turned_into_toasts(site, monkeypatch):
+    """Toasts are plain text and vanish after seconds, so the outside-changes banner's
+    'Review the changes' link must stay on the page instead of becoming a toast."""
+    from csf_backend import drift
+    monkeypatch.setattr(drift, "pending", lambda: [{"name": "csf.conf", "detected": time.time() - 60}])
+    client = site.app.test_client()
+    sign_in(site, client)
+    html = client.get("/settings").get_data(as_text=True)
+    banner = re.search(r'<div class="alert[^"]*"([^>]*)>\s*<i class="ti ti-file-alert">', html)
+    assert banner and "data-persist" in banner.group(1)
+    assert 'href="/drift"' in html
+    js = Path("static/js/csfv2.js").read_text(encoding="utf-8")
+    assert "$('.main-content > .alert').not('[data-persist]').each(" in js
 
 
 def test_update_badge_cache_is_tied_to_installed_version(site, tmp_path):

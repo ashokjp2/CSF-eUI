@@ -979,8 +979,9 @@ $(document).ready(function() {
         form.find('input[type="text"]').val('');
     });
 
-    // Convert only server-flashed messages (direct children of .main-content) to toasts
-    $('.main-content > .alert').each(function() {
+    // Convert only server-flashed messages (direct children of .main-content) to toasts.
+    // Banners marked data-persist (outside-changes notice) carry links and must stay on the page.
+    $('.main-content > .alert').not('[data-persist]').each(function() {
         var el = $(this);
         var text = el.text().trim();
         var type = 'info';
